@@ -1,6 +1,10 @@
 # Visual Studio 2015 user specific files
 .vs/
 
+# JetBrains Rider
+.idea/
+*.DotSettings.user
+
 # Compiled Object files
 *.slo
 *.lo
@@ -35,6 +39,7 @@
 *.xcodeproj
 *.xcworkspace
 *.sln
+*.slnx
 *.suo
 *.opensdf
 *.sdf
@@ -72,3 +77,5 @@ Plugins/*/Intermediate/*
 
 # Cache files for the editor to use
 DerivedDataCache/*
+Thumbs.db
+Desktop.ini
