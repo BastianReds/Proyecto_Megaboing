@@ -23,9 +23,14 @@
 - Comentarios en español, nombres de código en inglés.
 
 ## Compilación
-- Motor en: [ruta, ej. C:\Program Files\Epic Games\UE_5.9]
-- Compilar: ver comando con UnrealBuildTool para [Megaboing]Editor
-  Win64 Development.
+- Motor en: `C:\Program Files\Epic Games\UE_5.9`
+- Compilar (target `Proyecto_MegaboingEditor`, Win64 Development), desde PowerShell:
+  ```powershell
+  & "C:\Program Files\Epic Games\UE_5.9\Engine\Build\BatchFiles\Build.bat" Proyecto_MegaboingEditor Win64 Development "-Project=C:\Users\Basti\Documents\Art Projects\Proyecto_Megaboing\Proyecto_Megaboing.uproject" -WaitMutex -NoHotReloadFromIDE
+  ```
+- La compilación es correcta si termina con `Result: Succeeded` (código de salida 0).
+- Si el editor está abierto con Live Coding activo, la compilación externa
+  falla: cerrar el editor o compilar con Ctrl+Alt+F11 dentro del editor.
 - Compilar y corregir errores antes de dar una tarea por terminada.
 
 ## Flujo
