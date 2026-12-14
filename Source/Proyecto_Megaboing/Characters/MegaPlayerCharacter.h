@@ -36,6 +36,8 @@ public:
 	virtual void Landed(const FHitResult& Hit) override;
 	virtual void OnJumped_Implementation() override;
 	virtual void Jump() override;
+	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+	virtual void OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
 
 	// Vuelve a aplicar los valores del Data Asset (útil si se cambia de personaje en tiempo de juego)
 	UFUNCTION(BlueprintCallable, Category = "Mega|Personaje")
@@ -75,14 +77,17 @@ protected:
 
 	// ---------- Componentes ----------
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mega|Cámara")
+	// Los componentes van en su propia categoría: al desplegarlos, el panel Detalles muestra
+	// sus propiedades (Cámara, Vida...) y así esas secciones no se ven duplicadas.
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mega|Componentes")
 	TObjectPtr<USpringArmComponent> CameraBoom;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mega|Cámara")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mega|Componentes")
 	TObjectPtr<UCameraComponent> FollowCamera;
 
-	// Vida (la máxima se toma de CharacterData); aquí se ajusta la invulnerabilidad
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mega|Vida")
+	// Vida (la máxima se toma de CharacterData); dentro se ajusta la invulnerabilidad
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mega|Componentes")
 	TObjectPtr<UMegaHealthComponent> HealthComponent;
 
 	// ---------- Datos ----------
@@ -112,6 +117,10 @@ protected:
 	// Velocidad con la que el personaje gira hacia la cámara. 0 = instantáneo
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Cámara", meta = (ClampMin = "0.0"))
 	float RotationSmoothing = 15.f;
+
+	// Velocidad con la que la cámara sigue el cambio de altura al deslizarse/levantarse. 0 = instantáneo
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Cámara", meta = (ClampMin = "0.0"))
+	float CameraHeightSmoothing = 8.f;
 
 	// ---------- Entrada ----------
 	// Si se dejan vacíos, se crean por código con WASD / mouse / espacio / Shift izquierdo.
@@ -222,4 +231,11 @@ private:
 	float SavedBrakingFrictionFactor = 0.f;
 	float SavedBrakingDecelerationWalking = 0.f;
 	float SavedMaxWalkSpeedCrouched = 0.f;
+
+	// ---------- Suavizado de altura de cámara ----------
+	// Al reducir/restaurar la cápsula, el actor baja/sube de golpe; este desfase lo compensa
+	// y vuelve a 0 poco a poco, así la cámara baja/sube suave.
+	void UpdateCameraHeight(float DeltaSeconds);
+	FVector CameraBoomBaseLocation = FVector::ZeroVector;
+	float CameraHeightOffset = 0.f;
 };

@@ -68,6 +68,7 @@ void AMegaPlayerCharacter::BeginPlay()
 
 	ApplyCharacterData();
 	CameraBoom->TargetArmLength = CameraDistance;
+	CameraBoomBaseLocation = CameraBoom->GetRelativeLocation();
 	bIsInAir = GetCharacterMovement()->IsFalling();
 }
 
@@ -120,6 +121,8 @@ void AMegaPlayerCharacter::Tick(float DeltaSeconds)
 	{
 		UpdateSlide(DeltaSeconds);
 	}
+
+	UpdateCameraHeight(DeltaSeconds);
 
 	ApplyDamageFromOverlappingSources();
 }
@@ -491,4 +494,43 @@ void AMegaPlayerCharacter::EndSlide()
 
 	// Se levanta en cuanto haya sitio (si hay techo encima, el motor espera)
 	UnCrouch();
+}
+
+// ---------------------------------------------------------------------------
+// Suavizado de la altura de la cámara
+// ---------------------------------------------------------------------------
+
+void AMegaPlayerCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnStartCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+
+	// En el suelo el actor acaba de bajar de golpe: subimos el brazo lo mismo para que la cámara
+	// no salte y luego lo dejamos bajar suave. En el aire la cápsula encoge sin mover el actor.
+	if (GetCharacterMovement()->bCrouchMaintainsBaseLocation)
+	{
+		CameraHeightOffset += ScaledHalfHeightAdjust;
+		UpdateCameraHeight(0.f);
+	}
+}
+
+void AMegaPlayerCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnEndCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+
+	if (GetCharacterMovement()->bCrouchMaintainsBaseLocation)
+	{
+		CameraHeightOffset -= ScaledHalfHeightAdjust;
+		UpdateCameraHeight(0.f);
+	}
+}
+
+void AMegaPlayerCharacter::UpdateCameraHeight(float DeltaSeconds)
+{
+	if (DeltaSeconds > 0.f)
+	{
+		CameraHeightOffset = CameraHeightSmoothing > 0.f
+			? FMath::FInterpTo(CameraHeightOffset, 0.f, DeltaSeconds, CameraHeightSmoothing)
+			: 0.f;
+	}
+	CameraBoom->SetRelativeLocation(CameraBoomBaseLocation + FVector(0.f, 0.f, CameraHeightOffset));
 }
