@@ -284,6 +284,7 @@ void AMegaPlayerCharacter::OnCapsuleHit(UPrimitiveComponent* HitComponent, AActo
 	UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
 {
 	UMegaDamageLibrary::ApplyContactDamage(OtherActor, this);
+	RegisterWallContact(Hit);
 }
 
 void AMegaPlayerCharacter::ApplyDamageFromOverlappingSources()
@@ -318,6 +319,12 @@ void AMegaPlayerCharacter::HandleDeath(UMegaHealthComponent* DeadHealthComponent
 
 void AMegaPlayerCharacter::Jump()
 {
+	// En el aire y junto a un muro: salto de pared en lugar del salto normal
+	if (TryWallJump())
+	{
+		return;
+	}
+
 	// Saltar desde un deslizamiento: se termina el deslizamiento pero se conserva la velocidad.
 	// Hay que hacerlo antes de Super::Jump, porque el motor no deja saltar si aún "quiere agacharse".
 	EndSlide();
@@ -347,6 +354,98 @@ void AMegaPlayerCharacter::Landed(const FHitResult& Hit)
 
 	Super::Landed(Hit);
 	JumpCount = 0;
+
+	// Tocar el suelo restablece los saltos de pared
+	WallJumpCount = 0;
+	LastWallContactTime = -1000.0;
+	WallContactDirection = FVector::ZeroVector;
+}
+
+// ---------------------------------------------------------------------------
+// Salto de pared
+// ---------------------------------------------------------------------------
+
+void AMegaPlayerCharacter::RegisterWallContact(const FHitResult& Hit)
+{
+	const UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (!MoveComp->IsFalling() || Cast<APawn>(Hit.GetActor()))
+	{
+		return;
+	}
+
+	// Inclinación de la superficie respecto al suelo: 0 = suelo, 90 = pared vertical, 180 = techo
+	const FVector Normal = Hit.ImpactNormal;
+	const float SurfaceAngle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Normal.Z, -1.f, 1.f)));
+	if (SurfaceAngle < WallJumpMinWallAngle || SurfaceAngle > 180.f - WallJumpMinWallAngle)
+	{
+		return;
+	}
+
+	const FVector WallNormal = FVector(Normal.X, Normal.Y, 0.f).GetSafeNormal();
+	if (WallNormal.IsNearlyZero())
+	{
+		return;
+	}
+
+	// Dirección de llegada: la del barrido que chocó (de TraceStart a TraceEnd). No usamos Velocity
+	// porque el motor entrega los golpes al final del movimiento, con la velocidad ya recortada
+	// paralela al muro. Al seguir pegado al muro los barridos van paralelos: entonces se conserva
+	// la dirección de llegada anterior para poder reflejarla.
+	const FVector MoveDirection = FVector(Hit.TraceEnd - Hit.TraceStart).GetSafeNormal2D();
+	const bool bSameWall = (WallNormal | LastWallNormal) > 0.95f;
+	if ((MoveDirection | WallNormal) < -0.05f)
+	{
+		WallContactDirection = MoveDirection;
+	}
+	else if (!bSameWall)
+	{
+		WallContactDirection = FVector::ZeroVector;
+	}
+
+	LastWallNormal = WallNormal;
+	LastWallContactTime = GetWorld()->GetTimeSeconds();
+}
+
+bool AMegaPlayerCharacter::CanWallJump() const
+{
+	const UWorld* World = GetWorld();
+	if (!World || HealthComponent->IsDead() || !GetCharacterMovement()->IsFalling())
+	{
+		return false;
+	}
+
+	return WallJumpCount < WallJumpMaxCount
+		&& World->GetTimeSeconds() - LastWallContactTime <= WallJumpGraceTime;
+}
+
+bool AMegaPlayerCharacter::TryWallJump()
+{
+	if (!CanWallJump())
+	{
+		return false;
+	}
+
+	// Dirección: la de llegada reflejada respecto a la normal del muro (ángulo opuesto).
+	// Si llegó de frente o no hay velocidad de llegada, sale recto por la normal.
+	FVector Direction = LastWallNormal;
+	const float IntoWall = WallContactDirection | LastWallNormal;
+	if (IntoWall < -0.05f)
+	{
+		const FVector Reflected = WallContactDirection - 2.f * IntoWall * LastWallNormal;
+		Direction = Reflected.GetSafeNormal2D();
+	}
+
+	// Sustituye la velocidad actual (XY y Z) por el impulso del salto de pared
+	LaunchCharacter(Direction * WallJumpHorizontalForce + FVector::UpVector * WallJumpVerticalForce, true, true);
+
+	// Usa el contador de saltos existente (así el aterrizaje cuenta como "después de un salto")
+	++JumpCount;
+	++WallJumpCount;
+
+	// Este contacto ya se gastó: hace falta volver a tocar un muro para otro salto de pared
+	LastWallContactTime = -1000.0;
+	WallContactDirection = FVector::ZeroVector;
+	return true;
 }
 
 void AMegaPlayerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode)

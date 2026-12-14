@@ -69,6 +69,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Mega|Deslizamiento")
 	float GetSlideCooldownRemaining() const;
 
+	// true si ahora mismo se puede hacer un salto de pared
+	UFUNCTION(BlueprintPure, Category = "Mega|Salto de pared")
+	bool CanWallJump() const;
+
+	// Saltos de pared hechos en este vuelo (se reinicia al tocar el suelo)
+	UFUNCTION(BlueprintPure, Category = "Mega|Salto de pared")
+	int32 GetWallJumpCount() const { return WallJumpCount; }
+
 protected:
 	virtual void BeginPlay() override;
 	// Permite saltar con la cápsula aún reducida al salir de un deslizamiento
@@ -178,6 +186,31 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Deslizamiento", meta = (ClampMin = "0.1", ClampMax = "1.0"))
 	float SlideCapsuleScale = 0.5f;
 
+	// ---------- Salto de pared ----------
+	// En el aire, al tocar un muro se puede saltar otra vez: sale rebotado en el ángulo opuesto
+	// al de llegada (reflejado respecto a la normal del muro). Se reinicia al tocar el suelo.
+
+	// Velocidad horizontal con la que sale despedido del muro (cm/s)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Salto de pared", meta = (ClampMin = "0.0"))
+	float WallJumpHorizontalForce = 800.f;
+
+	// Velocidad vertical del salto de pared (cm/s)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Salto de pared", meta = (ClampMin = "0.0"))
+	float WallJumpVerticalForce = 750.f;
+
+	// Saltos de pared permitidos por vuelo (desde que deja el suelo hasta que vuelve a tocarlo). 0 = desactivado
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Salto de pared", meta = (ClampMin = "0"))
+	int32 WallJumpMaxCount = 2;
+
+	// Inclinación mínima de una superficie (grados respecto al suelo) para contar como muro.
+	// 90 = solo paredes totalmente verticales. También se aceptan voladizos simétricos (hasta 180 - este valor)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Salto de pared", meta = (ClampMin = "0.0", ClampMax = "90.0"))
+	float WallJumpMinWallAngle = 70.f;
+
+	// Segundos tras tocar el muro durante los que todavía se puede hacer el salto de pared
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Salto de pared", meta = (ClampMin = "0.0"))
+	float WallJumpGraceTime = 0.2f;
+
 	// ---------- Estado ----------
 
 	// true mientras el personaje no está en el suelo (saltando o cayendo)
@@ -190,6 +223,9 @@ protected:
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Mega|Deslizamiento")
 	bool bIsSliding = false;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Mega|Salto de pared")
+	int32 WallJumpCount = 0;
 
 	// Se llama al morir; de momento solo bloquea el movimiento (ampliable en Blueprint con OnDeath)
 	UFUNCTION()
@@ -236,6 +272,17 @@ private:
 	// Al reducir/restaurar la cápsula, el actor baja/sube de golpe; este desfase lo compensa
 	// y vuelve a 0 poco a poco, así la cámara baja/sube suave.
 	void UpdateCameraHeight(float DeltaSeconds);
+
+	// ---------- Salto de pared ----------
+	// Guarda el contacto si la superficie cuenta como muro y estamos en el aire
+	void RegisterWallContact(const FHitResult& Hit);
+	// Hace el salto de pared si se puede; devuelve true si lo hizo
+	bool TryWallJump();
+
+	double LastWallContactTime = -1000.0;
+	FVector LastWallNormal = FVector::ZeroVector;
+	// Dirección horizontal (normalizada) con la que llegó al muro
+	FVector WallContactDirection = FVector::ZeroVector;
 	FVector CameraBoomBaseLocation = FVector::ZeroVector;
 	float CameraHeightOffset = 0.f;
 };
