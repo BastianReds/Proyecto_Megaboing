@@ -87,6 +87,11 @@ void UMegaEnemySubsystem::RegisterEnemy(AMegaEnemy* Enemy)
 
 AMegaEnemy* UMegaEnemySubsystem::FindNearestEnemy(FVector Origin, float MaxRange)
 {
+	return FindNearestEnemyMatching(Origin, MaxRange, [](const FVector&) { return true; });
+}
+
+AMegaEnemy* UMegaEnemySubsystem::FindNearestEnemyMatching(const FVector& Origin, float MaxRange, TFunctionRef<bool(const FVector&)> Filter)
+{
 	AMegaEnemy* Best = nullptr;
 	double BestDistSq = MaxRange > 0.f ? FMath::Square((double)MaxRange) : TNumericLimits<double>::Max();
 
@@ -104,8 +109,9 @@ AMegaEnemy* UMegaEnemySubsystem::FindNearestEnemy(FVector Origin, float MaxRange
 			continue;
 		}
 
-		const double DistSq = FVector::DistSquared(Origin, Enemy->GetActorLocation());
-		if (DistSq <= BestDistSq)
+		const FVector ToEnemy = Enemy->GetActorLocation() - Origin;
+		const double DistSq = ToEnemy.SizeSquared();
+		if (DistSq <= BestDistSq && Filter(ToEnemy))
 		{
 			BestDistSq = DistSq;
 			Best = Enemy;

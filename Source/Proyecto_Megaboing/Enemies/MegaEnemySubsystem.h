@@ -31,6 +31,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mega|Enemigos")
 	AMegaEnemy* FindNearestEnemy(FVector Origin, float MaxRange);
 
+	/**
+	 * Como FindNearestEnemy, pero solo cuenta los enemigos para los que Filter devuelve true.
+	 * Filter recibe el vector desde Origin hasta el enemigo (sin normalizar).
+	 */
+	AMegaEnemy* FindNearestEnemyMatching(const FVector& Origin, float MaxRange, TFunctionRef<bool(const FVector&)> Filter);
+
 	// Enemigos registrados que siguen vivos
 	UFUNCTION(BlueprintPure, Category = "Mega|Enemigos")
 	int32 GetNumLivingEnemies() const;

@@ -47,6 +47,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Mega|Armas")
 	FVector GetMuzzleLocation() const;
 
+	// Hacia dónde mira el jugador (solo yaw): la rotación de la cámara/mouse si tiene controlador
+	UFUNCTION(BlueprintPure, Category = "Mega|Armas")
+	FRotator GetAimRotation() const;
+
+	// Rango de un arma limitado por MaxTargetRange (si está activo)
+	UFUNCTION(BlueprintPure, Category = "Mega|Armas")
+	float GetEffectiveRange(float WeaponRange) const;
+
 	// Objetivo actual (enemigo vivo más cercano en la última búsqueda)
 	UFUNCTION(BlueprintPure, Category = "Mega|Armas")
 	AActor* GetCurrentTarget() const { return CurrentTarget.Get(); }

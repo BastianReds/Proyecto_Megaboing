@@ -47,22 +47,44 @@ int32 UMegaProjectileWeaponInstance::EstimateProjectilesInFlight() const
 
 bool UMegaProjectileWeaponInstance::Fire(AActor* Target)
 {
+	const UMegaWeaponComponent* Component = GetWeaponComponent();
+	if (!Component || !IsValid(Target))
+	{
+		return false;
+	}
+	return FireProjectiles(GetDirectionToTarget(Target), Target);
+}
+
+FVector UMegaProjectileWeaponInstance::GetDirectionToTarget(const AActor* Target) const
+{
+	const UMegaWeaponComponent* Component = GetWeaponComponent();
+	if (!Component || !Component->GetOwner())
+	{
+		return FVector::ForwardVector;
+	}
+	FVector Direction = IsValid(Target)
+		? (Target->GetActorLocation() - Component->GetMuzzleLocation()).GetSafeNormal()
+		: FVector::ZeroVector;
+	if (Direction.IsNearlyZero())
+	{
+		Direction = Component->GetAimRotation().Vector();
+	}
+	return Direction;
+}
+
+bool UMegaProjectileWeaponInstance::FireProjectiles(const FVector& ShotDirection, AActor* Target)
+{
 	UMegaWeaponComponent* Component = GetWeaponComponent();
 	UWorld* World = GetWorld();
 	UMegaProjectilePoolSubsystem* Pool = World ? World->GetSubsystem<UMegaProjectilePoolSubsystem>() : nullptr;
 	// Sin clase de proyectil no dispara (el aviso sale una vez, al equipar el arma)
-	if (!Component || !Pool || !IsValid(Target) || ProjectilesPerShot <= 0 || !HasValidProjectileClass())
+	if (!Component || !Pool || ProjectilesPerShot <= 0 || !HasValidProjectileClass())
 	{
 		return false;
 	}
 
 	const TSubclassOf<AMegaProjectile> ClassToFire = ProjectileClass;
 	const FVector Muzzle = Component->GetMuzzleLocation();
-	FVector AimDirection = (Target->GetActorLocation() - Muzzle).GetSafeNormal();
-	if (AimDirection.IsNearlyZero())
-	{
-		AimDirection = Component->GetOwner()->GetActorForwardVector();
-	}
 
 	// Abanico horizontal: con 360° los extremos coincidirían, así que se reparte en N partes iguales
 	const float Spread = FMath::Clamp(SpreadAngle, 0.f, 360.f);
@@ -76,7 +98,7 @@ bool UMegaProjectileWeaponInstance::Fire(AActor* Target)
 		const float YawOffset = ProjectilesPerShot > 1
 			? -Spread * 0.5f + Step * i
 			: FMath::FRandRange(-Spread * 0.5f, Spread * 0.5f);
-		const FVector Direction = AimDirection.RotateAngleAxis(YawOffset, FVector::UpVector);
+		const FVector Direction = ShotDirection.RotateAngleAxis(YawOffset, FVector::UpVector);
 
 		AMegaProjectile* Projectile = Pool->AcquireProjectile(ClassToFire, Muzzle, Direction.Rotation(), Component->GetOwner());
 		if (!Projectile)

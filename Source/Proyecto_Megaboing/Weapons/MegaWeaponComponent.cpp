@@ -126,6 +126,25 @@ FVector UMegaWeaponComponent::GetMuzzleLocation() const
 	return Owner->GetActorTransform().TransformPosition(MuzzleOffset);
 }
 
+FRotator UMegaWeaponComponent::GetAimRotation() const
+{
+	const AActor* Owner = GetOwner();
+	if (!Owner)
+	{
+		return FRotator::ZeroRotator;
+	}
+	const APawn* Pawn = Cast<APawn>(Owner);
+	const float Yaw = (Pawn && Pawn->GetController())
+		? Pawn->GetControlRotation().Yaw
+		: Owner->GetActorRotation().Yaw;
+	return FRotator(0.f, Yaw, 0.f);
+}
+
+float UMegaWeaponComponent::GetEffectiveRange(float WeaponRange) const
+{
+	return MaxTargetRange > 0.f ? FMath::Min(WeaponRange, MaxTargetRange) : WeaponRange;
+}
+
 bool UMegaWeaponComponent::IsOwnerDead() const
 {
 	const AActor* Owner = GetOwner();
@@ -153,10 +172,7 @@ void UMegaWeaponComponent::RefreshTarget()
 			SearchRange = FMath::Max(SearchRange, Instance->Range);
 		}
 	}
-	if (MaxTargetRange > 0.f)
-	{
-		SearchRange = FMath::Min(SearchRange, MaxTargetRange);
-	}
+	SearchRange = GetEffectiveRange(SearchRange);
 	if (SearchRange <= 0.f)
 	{
 		return;

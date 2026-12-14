@@ -24,8 +24,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arma|Proyectil")
 	TSubclassOf<AMegaProjectile> ProjectileClass;
 
-	// Disparos por segundo (cadencia)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arma|Proyectil", meta = (ClampMin = "0.01"))
+	// Disparos por segundo (cadencia). 0.5 = un disparo cada 2 segundos
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arma|Proyectil",
+		meta = (ClampMin = "0.01", EditCondition = "bUsesShotsPerSecond", EditConditionHides, HideEditConditionToggle))
 	float ShotsPerSecond = 1.f;
 
 	// Proyectiles que salen en cada disparo
@@ -57,4 +58,9 @@ public:
 	virtual float GetDamagePerSecond() const override;
 
 	virtual TSubclassOf<UMegaWeaponInstance> GetInstanceClass() const override;
+
+protected:
+	// Las armas que miden su cadencia de otra forma (ráfagas) lo ponen a false para ocultar ShotsPerSecond
+	UPROPERTY()
+	bool bUsesShotsPerSecond = true;
 };

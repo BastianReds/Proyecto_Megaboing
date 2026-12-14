@@ -25,7 +25,7 @@ public:
 	bool HasValidProjectileClass() const;
 
 	// Proyectiles que probablemente estarán en vuelo a la vez (para precalentar el pool)
-	int32 EstimateProjectilesInFlight() const;
+	virtual int32 EstimateProjectilesInFlight() const;
 
 	// ---------- Estadísticas copiadas del asset (las mejoras cambian estas) ----------
 
@@ -55,4 +55,11 @@ public:
 
 protected:
 	virtual bool Fire(AActor* Target) override;
+
+	// Dispara ProjectilesPerShot proyectiles (en abanico según SpreadAngle) hacia ShotDirection.
+	// Target es solo informativo (para el evento OnWeaponFired); puede ser nullptr
+	bool FireProjectiles(const FVector& ShotDirection, AActor* Target);
+
+	// Dirección desde la boca del arma hasta Target (o hacia donde mira el jugador si no hay)
+	FVector GetDirectionToTarget(const AActor* Target) const;
 };

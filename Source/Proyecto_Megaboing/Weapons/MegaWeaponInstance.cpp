@@ -1,7 +1,10 @@
 #include "MegaWeaponInstance.h"
 #include "MegaWeaponComponent.h"
 #include "MegaWeaponData.h"
+#include "Enemies/MegaEnemy.h"
+#include "Enemies/MegaEnemySubsystem.h"
 
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 
 namespace
@@ -20,9 +23,12 @@ void UMegaWeaponInstance::InitializeFromData(UMegaWeaponData* InData)
 		return;
 	}
 	Range = InData->Range;
+	AimDirection = InData->AimDirection;
+	AimConeAngle = InData->AimConeAngle;
 	BaseDamage = InData->BaseDamage;
 	AttackInterval = InData->AttackInterval;
 	CooldownRemaining = 0.f;
+	TimeUntilConeSearch = 0.f;
 }
 
 UMegaWeaponComponent* UMegaWeaponInstance::GetWeaponComponent() const
@@ -57,20 +63,99 @@ bool UMegaWeaponInstance::Fire(AActor* Target)
 	return false;
 }
 
-void UMegaWeaponInstance::TickWeapon(float DeltaSeconds, AActor* Target)
+bool UMegaWeaponInstance::IsDirectionInAimZone(FVector Direction) const
 {
+	if (AimDirection == EMegaWeaponAimDirection::Any || AimConeAngle >= 360.f)
+	{
+		return true;
+	}
+
+	const UMegaWeaponComponent* Component = GetWeaponComponent();
+	if (!Component)
+	{
+		return false;
+	}
+
+	// Todo en el plano horizontal: la altura del enemigo no cuenta
+	Direction.Z = 0.f;
+	if (!Direction.Normalize())
+	{
+		return true; // Encima o debajo del jugador
+	}
+
+	const FRotator AimRotation = Component->GetAimRotation();
+	const FVector Forward = AimRotation.Vector();
+	const FVector Right = FRotationMatrix(AimRotation).GetUnitAxis(EAxis::Y);
+	const float MinDot = FMath::Cos(FMath::DegreesToRadians(AimConeAngle * 0.5f));
+
+	switch (AimDirection)
+	{
+	case EMegaWeaponAimDirection::Front:
+		return FVector::DotProduct(Direction, Forward) >= MinDot;
+	case EMegaWeaponAimDirection::Back:
+		return FVector::DotProduct(Direction, -Forward) >= MinDot;
+	case EMegaWeaponAimDirection::Sides:
+		// Cono a la derecha o cono a la izquierda
+		return FMath::Abs(FVector::DotProduct(Direction, Right)) >= MinDot;
+	default:
+		return true;
+	}
+}
+
+AActor* UMegaWeaponInstance::SelectTarget(AActor* SharedNearestTarget)
+{
+	const UMegaWeaponComponent* Component = GetWeaponComponent();
+	const AActor* OwnerActor = Component ? Component->GetOwner() : nullptr;
+	if (!OwnerActor)
+	{
+		return nullptr;
+	}
+	const FVector Origin = OwnerActor->GetActorLocation();
+	const float EffectiveRange = Component->GetEffectiveRange(Range);
+
+	// Sin restricción de dirección: sirve el más cercano que ya buscó el componente
+	if (AimDirection == EMegaWeaponAimDirection::Any)
+	{
+		const bool bInRange = IsValid(SharedNearestTarget)
+			&& FVector::DistSquared(Origin, SharedNearestTarget->GetActorLocation()) <= FMath::Square(EffectiveRange);
+		return bInRange ? SharedNearestTarget : nullptr;
+	}
+
+	// Con cono: búsqueda propia, solo cuando el arma está lista y espaciada si no encuentra nada
+	if (TimeUntilConeSearch > 0.f)
+	{
+		return nullptr;
+	}
+
+	UWorld* World = GetWorld();
+	UMegaEnemySubsystem* Enemies = World ? World->GetSubsystem<UMegaEnemySubsystem>() : nullptr;
+	AMegaEnemy* Found = Enemies
+		? Enemies->FindNearestEnemyMatching(Origin, EffectiveRange, [this](const FVector& ToEnemy)
+			{
+				return IsDirectionInAimZone(ToEnemy);
+			})
+		: nullptr;
+
+	if (!Found)
+	{
+		TimeUntilConeSearch = Component->TargetRefreshInterval;
+	}
+	return Found;
+}
+
+void UMegaWeaponInstance::TickWeapon(float DeltaSeconds, AActor* SharedNearestTarget)
+{
+	UpdateWeapon(DeltaSeconds);
+
+	TimeUntilConeSearch -= DeltaSeconds;
 	CooldownRemaining -= DeltaSeconds;
 	if (CooldownRemaining > 0.f)
 	{
 		return;
 	}
 
-	const UMegaWeaponComponent* Component = GetWeaponComponent();
-	const AActor* OwnerActor = Component ? Component->GetOwner() : nullptr;
-	const bool bTargetInRange = IsValid(Target) && OwnerActor
-		&& FVector::DistSquared(OwnerActor->GetActorLocation(), Target->GetActorLocation()) <= FMath::Square(Range);
-
-	if (!bTargetInRange)
+	AActor* Target = SelectTarget(SharedNearestTarget);
+	if (!Target)
 	{
 		// Cargada, esperando objetivo
 		CooldownRemaining = 0.f;
