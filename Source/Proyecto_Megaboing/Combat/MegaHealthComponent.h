@@ -70,8 +70,10 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
-	// Vida máxima si nadie llama a InitializeHealth (el personaje la sobreescribe con su Data Asset)
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mega|Vida", meta = (ClampMin = "1.0"))
+	// Vida máxima actual. No se edita aquí: la fija InitializeHealth (el personaje usa el MaxHealth
+	// de su Data Asset). 100 es solo el valor de reserva si nadie la inicializa.
+	// Visible solo en partida (solo lectura) para depurar.
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Mega|Vida")
 	float MaxHealth = 100.f;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Mega|Vida")
