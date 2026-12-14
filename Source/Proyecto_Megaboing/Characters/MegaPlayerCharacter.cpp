@@ -39,6 +39,10 @@ AMegaPlayerCharacter::AMegaPlayerCharacter()
 	MoveComp->bOrientRotationToMovement = false;
 	MoveComp->bUseControllerDesiredRotation = false;
 
+	// El deslizamiento usa el agachado del motor para reducir la cápsula (comprueba si hay sitio al levantarse)
+	MoveComp->GetNavAgentPropertiesRef().bCanCrouch = true;
+	MoveComp->bCanWalkOffLedgesWhenCrouching = true;
+
 	// Brazo de cámara que sigue la rotación del controlador (el mouse)
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(RootComponent);
@@ -112,6 +116,11 @@ void AMegaPlayerCharacter::Tick(float DeltaSeconds)
 		SetActorRotation(NewRotation);
 	}
 
+	if (bIsSliding)
+	{
+		UpdateSlide(DeltaSeconds);
+	}
+
 	ApplyDamageFromOverlappingSources();
 }
 
@@ -136,6 +145,11 @@ void AMegaPlayerCharacter::CreateDefaultInputIfNeeded()
 	{
 		JumpAction = NewObject<UInputAction>(this, TEXT("IA_Jump_Default"));
 		JumpAction->ValueType = EInputActionValueType::Boolean;
+	}
+	if (!SlideAction)
+	{
+		SlideAction = NewObject<UInputAction>(this, TEXT("IA_Slide_Default"));
+		SlideAction->ValueType = EInputActionValueType::Boolean;
 	}
 
 	if (DefaultMappingContext)
@@ -170,6 +184,9 @@ void AMegaPlayerCharacter::CreateDefaultInputIfNeeded()
 
 	// Jump
 	Context->MapKey(JumpAction, EKeys::SpaceBar);
+
+	// Slide (mantener)
+	Context->MapKey(SlideAction, EKeys::LeftShift);
 
 	DefaultMappingContext = Context;
 }
@@ -206,11 +223,14 @@ void AMegaPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 	Input->BindAction(LookAction, ETriggerEvent::Triggered, this, &AMegaPlayerCharacter::Look);
 	Input->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
 	Input->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
+	Input->BindAction(SlideAction, ETriggerEvent::Started, this, &AMegaPlayerCharacter::OnSlidePressed);
+	Input->BindAction(SlideAction, ETriggerEvent::Completed, this, &AMegaPlayerCharacter::OnSlideReleased);
 }
 
 void AMegaPlayerCharacter::Move(const FInputActionValue& Value)
 {
-	if (!Controller)
+	// Mientras se desliza, la dirección la marca el frente (la cámara), no WASD
+	if (!Controller || bIsSliding)
 	{
 		return;
 	}
@@ -285,12 +305,28 @@ void AMegaPlayerCharacter::ApplyDamageFromOverlappingSources()
 void AMegaPlayerCharacter::HandleDeath(UMegaHealthComponent* DeadHealthComponent, AActor* Killer)
 {
 	UE_LOG(LogTemp, Log, TEXT("%s ha muerto (causante: %s)"), *GetName(), *GetNameSafe(Killer));
+	EndSlide();
 	GetCharacterMovement()->DisableMovement();
 }
 
 // ---------------------------------------------------------------------------
 // Salto / estado en el aire
 // ---------------------------------------------------------------------------
+
+void AMegaPlayerCharacter::Jump()
+{
+	// Saltar desde un deslizamiento: se termina el deslizamiento pero se conserva la velocidad.
+	// Hay que hacerlo antes de Super::Jump, porque el motor no deja saltar si aún "quiere agacharse".
+	EndSlide();
+	Super::Jump();
+}
+
+bool AMegaPlayerCharacter::CanJumpInternal_Implementation() const
+{
+	// El motor prohíbe saltar agachado; aquí el agachado solo se usa para el deslizamiento,
+	// y al saltar desde él la cápsula aún puede estar reducida un frame.
+	return JumpIsAllowedInternal();
+}
 
 void AMegaPlayerCharacter::OnJumped_Implementation()
 {
@@ -300,6 +336,12 @@ void AMegaPlayerCharacter::OnJumped_Implementation()
 
 void AMegaPlayerCharacter::Landed(const FHitResult& Hit)
 {
+	// Aterrizar después de un salto abre una ventana corta en la que se ignora el cooldown del deslizamiento
+	if (JumpCount > 0)
+	{
+		LastJumpLandingTime = GetWorld()->GetTimeSeconds();
+	}
+
 	Super::Landed(Hit);
 	JumpCount = 0;
 }
@@ -307,5 +349,146 @@ void AMegaPlayerCharacter::Landed(const FHitResult& Hit)
 void AMegaPlayerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode)
 {
 	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);
-	bIsInAir = GetCharacterMovement()->IsFalling();
+
+	const UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	bIsInAir = MoveComp->IsFalling();
+
+	if (bIsSliding && !MoveComp->IsMovingOnGround())
+	{
+		// Se cayó por un borde: termina el deslizamiento pero la velocidad se conserva en el aire
+		EndSlide();
+	}
+	else if (!bIsSliding && bSlideHeld && MoveComp->IsMovingOnGround())
+	{
+		// Botón mantenido al aterrizar: empieza a deslizarse (ignora el cooldown si venía de un salto)
+		TryStartSlide();
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Deslizamiento
+// ---------------------------------------------------------------------------
+
+void AMegaPlayerCharacter::OnSlidePressed()
+{
+	bSlideHeld = true;
+	TryStartSlide();
+}
+
+void AMegaPlayerCharacter::OnSlideReleased()
+{
+	bSlideHeld = false;
+	EndSlide();
+}
+
+float AMegaPlayerCharacter::GetSlideCooldownRemaining() const
+{
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	return FMath::Max(0.f, static_cast<float>(SlideEndTime + SlideCooldown - Now));
+}
+
+bool AMegaPlayerCharacter::CanStartSlide() const
+{
+	const UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (bIsSliding || HealthComponent->IsDead() || !MoveComp->IsMovingOnGround())
+	{
+		return false;
+	}
+
+	if (MoveComp->Velocity.Size2D() < SlideMinSpeed)
+	{
+		return false;
+	}
+
+	// Cooldown tras el último deslizamiento; única excepción: acabar de aterrizar de un salto
+	const double Now = GetWorld()->GetTimeSeconds();
+	const bool bCooldownReady = Now >= SlideEndTime + SlideCooldown;
+	const bool bJustLandedFromJump = Now - LastJumpLandingTime <= SlideLandingWindow;
+	return bCooldownReady || bJustLandedFromJump;
+}
+
+void AMegaPlayerCharacter::TryStartSlide()
+{
+	if (CanStartSlide())
+	{
+		StartSlide();
+	}
+}
+
+void AMegaPlayerCharacter::StartSlide()
+{
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+
+	// Sin frenado del motor: el frenado del deslizamiento lo calculamos nosotros en UpdateSlide
+	SavedBrakingFrictionFactor = MoveComp->BrakingFrictionFactor;
+	SavedBrakingDecelerationWalking = MoveComp->BrakingDecelerationWalking;
+	SavedMaxWalkSpeedCrouched = MoveComp->MaxWalkSpeedCrouched;
+	MoveComp->BrakingFrictionFactor = 0.f;
+	MoveComp->BrakingDecelerationWalking = 0.f;
+	MoveComp->MaxWalkSpeedCrouched = SlideMaxSpeed;
+
+	// Cápsula reducida usando el agachado del motor (ajusta la malla y comprueba el techo al levantarse)
+	const float StandingHalfHeight = GetClass()->GetDefaultObject<ACharacter>()->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
+	MoveComp->SetCrouchedHalfHeight(StandingHalfHeight * SlideCapsuleScale);
+	Crouch();
+
+	bIsSliding = true;
+	SlideStartTime = GetWorld()->GetTimeSeconds();
+
+	// Conserva la velocidad que traía, pero dirigida hacia el frente
+	const float Speed = FMath::Min(MoveComp->Velocity.Size2D(), SlideMaxSpeed);
+	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
+	MoveComp->Velocity = FVector(Forward.X * Speed, Forward.Y * Speed, MoveComp->Velocity.Z);
+}
+
+void AMegaPlayerCharacter::UpdateSlide(float DeltaSeconds)
+{
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (!MoveComp->IsMovingOnGround())
+	{
+		EndSlide();
+		return;
+	}
+
+	// La velocidad real tras moverse (si chocó con algo, el motor ya la redujo)
+	float Speed = MoveComp->Velocity.Size2D();
+	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
+
+	// Pendiente: componente de la gravedad a lo largo del suelo en la dirección del frente.
+	// Bajando es positiva (acelera), subiendo es negativa (frena).
+	float SlopeAcceleration = 0.f;
+	if (MoveComp->CurrentFloor.IsWalkableFloor())
+	{
+		const FVector FloorNormal = MoveComp->CurrentFloor.HitResult.ImpactNormal;
+		const FVector DirectionOnSlope = FVector::VectorPlaneProject(Forward, FloorNormal).GetSafeNormal();
+		SlopeAcceleration = MoveComp->GetGravityZ() * DirectionOnSlope.Z * SlideSlopeGain;
+	}
+
+	Speed = FMath::Clamp(Speed + (SlopeAcceleration - SlideFriction) * DeltaSeconds, 0.f, SlideMaxSpeed);
+	MoveComp->Velocity = FVector(Forward.X * Speed, Forward.Y * Speed, MoveComp->Velocity.Z);
+
+	const double Elapsed = GetWorld()->GetTimeSeconds() - SlideStartTime;
+	if (Speed < SlideMinSpeed || Elapsed >= SlideMaxDuration)
+	{
+		EndSlide();
+	}
+}
+
+void AMegaPlayerCharacter::EndSlide()
+{
+	if (!bIsSliding)
+	{
+		return;
+	}
+
+	bIsSliding = false;
+	SlideEndTime = GetWorld()->GetTimeSeconds();
+
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	MoveComp->BrakingFrictionFactor = SavedBrakingFrictionFactor;
+	MoveComp->BrakingDecelerationWalking = SavedBrakingDecelerationWalking;
+	MoveComp->MaxWalkSpeedCrouched = SavedMaxWalkSpeedCrouched;
+
+	// Se levanta en cuanto haya sitio (si hay techo encima, el motor espera)
+	UnCrouch();
 }
