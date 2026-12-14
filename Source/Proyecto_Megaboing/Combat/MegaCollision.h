@@ -13,5 +13,6 @@ namespace MegaCollision
 	// Perfiles
 	inline const FName PlayerProfile(TEXT("MegaPlayer"));
 	inline const FName EnemyProfile(TEXT("MegaEnemy"));
+	inline const FName EnemyMeshProfile(TEXT("MegaEnemyMesh"));
 	inline const FName EnemyProjectileProfile(TEXT("MegaEnemyProjectile"));
 }
