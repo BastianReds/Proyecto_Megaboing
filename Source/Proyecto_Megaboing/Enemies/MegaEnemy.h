@@ -70,6 +70,9 @@ private:
 	UFUNCTION()
 	void HandleDeath(UMegaHealthComponent* DeadHealthComponent, AActor* Killer);
 
+	// Hace que todos los componentes con colisión del enemigo ignoren el canal Camera
+	void IgnoreCameraCollision();
+
 	// Jugador al que persigue (se busca de nuevo si deja de ser válido)
 	TWeakObjectPtr<APawn> TargetPawn;
 };

@@ -21,6 +21,11 @@ AMegaEnemy::AMegaEnemy()
 	Capsule->SetCollisionProfileName(MegaCollision::EnemyProfile);
 	Capsule->SetGenerateOverlapEvents(true);
 
+	// Malla: perfil "MegaEnemyMesh" = CharacterMesh del motor pero ignorando la cámara.
+	// Con CharacterMesh la malla bloquea el canal Camera y el brazo de la cámara del jugador
+	// se acorta de golpe cada vez que un enemigo pasa por delante.
+	GetMesh()->SetCollisionProfileName(MegaCollision::EnemyMeshProfile);
+
 	HealthComponent = CreateDefaultSubobject<UMegaHealthComponent>(TEXT("HealthComponent"));
 	// Sin invulnerabilidad tras recibir daño: las armas del jugador podrán golpear seguido
 	HealthComponent->InvulnerabilityDuration = 0.f;
@@ -42,6 +47,18 @@ void AMegaEnemy::BeginPlay()
 
 	HealthComponent->OnDeath.AddDynamic(this, &AMegaEnemy::HandleDeath);
 	ApplyEnemyData();
+	IgnoreCameraCollision();
+}
+
+void AMegaEnemy::IgnoreCameraCollision()
+{
+	// Garantía: ninguna pieza del enemigo debe bloquear la cámara del jugador,
+	// aunque en el Blueprint se cambie el perfil de la malla o se añadan componentes con colisión
+	TInlineComponentArray<UPrimitiveComponent*> Primitives(this);
+	for (UPrimitiveComponent* Primitive : Primitives)
+	{
+		Primitive->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	}
 }
 
 void AMegaEnemy::ApplyEnemyData()
