@@ -11,7 +11,7 @@ bool UMegaProjectilePoolSubsystem::DoesSupportWorldType(const EWorldType::Type W
 AMegaProjectile* UMegaProjectilePoolSubsystem::SpawnPooledProjectile(UClass* ProjectileClass, const FVector& Location, const FRotator& Rotation)
 {
 	UWorld* World = GetWorld();
-	if (!World || !ProjectileClass)
+	if (!World || !ProjectileClass || ProjectileClass->HasAnyClassFlags(CLASS_Abstract))
 	{
 		return nullptr;
 	}
@@ -23,6 +23,10 @@ AMegaProjectile* UMegaProjectilePoolSubsystem::SpawnPooledProjectile(UClass* Pro
 	{
 		Projectile->DeactivateForPool();
 		++NumSpawned;
+#if WITH_EDITOR
+		// Agrupados en una carpeta del Outliner para que no ensucien la lista de actores
+		Projectile->SetFolderPath(TEXT("Pool/Projectiles"));
+#endif
 	}
 	return Projectile;
 }

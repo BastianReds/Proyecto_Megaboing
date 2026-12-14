@@ -6,7 +6,7 @@ UMegaProjectileWeaponData::UMegaProjectileWeaponData()
 {
 	// Tiene su propio daño y cadencia: oculta BaseDamage / AttackInterval en el editor
 	bUsesBaseAttackStats = false;
-	ProjectileClass = AMegaProjectile::StaticClass();
+	// ProjectileClass queda vacío a propósito: hay que asignar un Blueprint con malla en el asset
 	UpdateDamagePerSecondPreview();
 }
 

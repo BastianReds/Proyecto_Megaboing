@@ -35,6 +35,11 @@ float UMegaProjectileWeaponInstance::GetDamagePerSecond() const
 	return DamagePerProjectile * ProjectilesPerShot * ShotsPerSecond;
 }
 
+bool UMegaProjectileWeaponInstance::HasValidProjectileClass() const
+{
+	return ProjectileClass && !ProjectileClass->HasAnyClassFlags(CLASS_Abstract);
+}
+
 int32 UMegaProjectileWeaponInstance::EstimateProjectilesInFlight() const
 {
 	return FMath::CeilToInt(ProjectilesPerShot * ShotsPerSecond * ProjectileLifetime) + ProjectilesPerShot;
@@ -45,12 +50,13 @@ bool UMegaProjectileWeaponInstance::Fire(AActor* Target)
 	UMegaWeaponComponent* Component = GetWeaponComponent();
 	UWorld* World = GetWorld();
 	UMegaProjectilePoolSubsystem* Pool = World ? World->GetSubsystem<UMegaProjectilePoolSubsystem>() : nullptr;
-	if (!Component || !Pool || !IsValid(Target) || ProjectilesPerShot <= 0)
+	// Sin clase de proyectil no dispara (el aviso sale una vez, al equipar el arma)
+	if (!Component || !Pool || !IsValid(Target) || ProjectilesPerShot <= 0 || !HasValidProjectileClass())
 	{
 		return false;
 	}
 
-	const TSubclassOf<AMegaProjectile> ClassToFire = ProjectileClass ? ProjectileClass : TSubclassOf<AMegaProjectile>(AMegaProjectile::StaticClass());
+	const TSubclassOf<AMegaProjectile> ClassToFire = ProjectileClass;
 	const FVector Muzzle = Component->GetMuzzleLocation();
 	FVector AimDirection = (Target->GetActorLocation() - Muzzle).GetSafeNormal();
 	if (AimDirection.IsNearlyZero())

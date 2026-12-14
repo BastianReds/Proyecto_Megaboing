@@ -38,11 +38,12 @@ struct FMegaProjectileLaunchParams
  * Proyectil del jugador. Avanza en línea recta, daña a los enemigos por la vía común
  * (UMegaDamageLibrary) y vuelve al pool (UMegaProjectilePoolSubsystem) en vez de destruirse.
  * - Colisión: perfil "MegaPlayerProjectile" (solapa con Enemy, choca con el mundo, ignora Pawn).
- * - Crea un Blueprint hijo para ponerle malla / VFX y usa los eventos On Projectile ... para efectos.
+ * - Abstracta: la clase C++ no tiene malla (sería invisible), así que siempre se usa un Blueprint hijo
+ *   con su malla / VFX, y los eventos On Projectile ... para efectos.
  *   Cualquier componente con colisión que añadas en el Blueprint se pone en NoCollision:
  *   solo cuenta la esfera raíz (ajusta su radio en el Blueprint).
  */
-UCLASS(Blueprintable)
+UCLASS(Abstract, Blueprintable)
 class PROYECTO_MEGABOING_API AMegaProjectile : public AActor
 {
 	GENERATED_BODY()

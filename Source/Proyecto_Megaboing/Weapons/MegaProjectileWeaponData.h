@@ -19,7 +19,8 @@ class PROYECTO_MEGABOING_API UMegaProjectileWeaponData : public UMegaWeaponData
 public:
 	UMegaProjectileWeaponData();
 
-	// Proyectil que dispara (un Blueprint hijo de AMegaProjectile con su malla/VFX)
+	// Proyectil que dispara: un Blueprint hijo de AMegaProjectile con su malla/VFX. Obligatorio:
+	// sin él el arma no dispara (y avisa en el log al equiparla)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arma|Proyectil")
 	TSubclassOf<AMegaProjectile> ProjectileClass;
 

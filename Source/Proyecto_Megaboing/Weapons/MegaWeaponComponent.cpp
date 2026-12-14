@@ -10,6 +10,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
@@ -61,7 +62,20 @@ UMegaWeaponInstance* UMegaWeaponComponent::AddWeapon(UMegaWeaponData* WeaponData
 	// Crea los proyectiles que va a necesitar antes de que empiece a disparar
 	if (const UMegaProjectileWeaponInstance* ProjectileWeapon = Cast<UMegaProjectileWeaponInstance>(Instance))
 	{
-		if (UMegaProjectilePoolSubsystem* Pool = GetWorld() ? GetWorld()->GetSubsystem<UMegaProjectilePoolSubsystem>() : nullptr)
+		if (!ProjectileWeapon->HasValidProjectileClass())
+		{
+			const FString Message = FString::Printf(
+				TEXT("Arma %s: asigna 'Projectile Class' (un Blueprint hijo de MegaProjectile con malla) en el Data Asset. No disparará hasta entonces."),
+				*WeaponData->GetName());
+			UE_LOG(LogTemp, Warning, TEXT("%s"), *Message);
+#if !UE_BUILD_SHIPPING
+			if (GEngine)
+			{
+				GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor::Orange, Message);
+			}
+#endif
+		}
+		else if (UMegaProjectilePoolSubsystem* Pool = GetWorld() ? GetWorld()->GetSubsystem<UMegaProjectilePoolSubsystem>() : nullptr)
 		{
 			Pool->Prewarm(ProjectileWeapon->ProjectileClass,
 				FMath::Min(ProjectileWeapon->EstimateProjectilesInFlight(), MaxPrewarmPerWeapon));

@@ -20,6 +20,10 @@ public:
 	virtual float GetCooldownDuration() const override;
 	virtual float GetDamagePerSecond() const override;
 
+	// true si ProjectileClass es un Blueprint usable (asignado y no la clase abstracta AMegaProjectile)
+	UFUNCTION(BlueprintPure, Category = "Mega|Arma|Proyectil")
+	bool HasValidProjectileClass() const;
+
 	// Proyectiles que probablemente estarán en vuelo a la vez (para precalentar el pool)
 	int32 EstimateProjectilesInFlight() const;
 
