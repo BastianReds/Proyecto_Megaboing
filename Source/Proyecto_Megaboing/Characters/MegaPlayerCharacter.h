@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "Combat/MegaDamageInterfaces.h"
 #include "MegaPlayerCharacter.generated.h"
 
 class UCameraComponent;
@@ -9,6 +10,8 @@ class USpringArmComponent;
 class UInputAction;
 class UInputMappingContext;
 class UMegaCharacterData;
+class UMegaHealthComponent;
+class UPrimitiveComponent;
 struct FInputActionValue;
 
 /**
@@ -16,9 +19,11 @@ struct FInputActionValue;
  * - Lee vida y movimiento de un UMegaCharacterData.
  * - La cámara orbita con el mouse; el personaje gira hacia donde mira la cámara (yaw)
  *   y WASD se mueve relativo a ese frente.
+ * - Recibe daño a través de IMegaDamageable (ver UMegaDamageLibrary) y por contacto
+ *   con actores que implementen IMegaDamageSource (enemigos y proyectiles enemigos).
  */
 UCLASS()
-class PROYECTO_MEGABOING_API AMegaPlayerCharacter : public ACharacter
+class PROYECTO_MEGABOING_API AMegaPlayerCharacter : public ACharacter, public IMegaDamageable
 {
 	GENERATED_BODY()
 
@@ -36,10 +41,16 @@ public:
 	void ApplyCharacterData();
 
 	UFUNCTION(BlueprintPure, Category = "Mega|Personaje")
-	float GetCurrentHealth() const { return CurrentHealth; }
+	float GetCurrentHealth() const;
 
 	UFUNCTION(BlueprintPure, Category = "Mega|Personaje")
 	float GetMaxHealth() const;
+
+	UFUNCTION(BlueprintPure, Category = "Mega|Personaje")
+	UMegaHealthComponent* GetHealthComponent() const { return HealthComponent; }
+
+	// IMegaDamageable: todo el daño al jugador entra por aquí
+	virtual float ReceiveMegaDamage_Implementation(float Amount, AActor* DamageCauser) override;
 
 	UFUNCTION(BlueprintPure, Category = "Mega|Salto")
 	bool IsInAir() const { return bIsInAir; }
@@ -58,6 +69,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mega|Cámara")
 	TObjectPtr<UCameraComponent> FollowCamera;
+
+	// Vida (la máxima se toma de CharacterData); aquí se ajusta la invulnerabilidad
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mega|Vida")
+	TObjectPtr<UMegaHealthComponent> HealthComponent;
 
 	// ---------- Datos ----------
 
@@ -105,9 +120,6 @@ protected:
 
 	// ---------- Estado ----------
 
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Mega|Personaje")
-	float CurrentHealth = 0.f;
-
 	// true mientras el personaje no está en el suelo (saltando o cayendo)
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Mega|Salto")
 	bool bIsInAir = false;
@@ -116,7 +128,22 @@ protected:
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Mega|Salto")
 	int32 JumpCount = 0;
 
+	// Se llama al morir; de momento solo bloquea el movimiento (ampliable en Blueprint con OnDeath)
+	UFUNCTION()
+	void HandleDeath(UMegaHealthComponent* DeadHealthComponent, AActor* Killer);
+
 private:
+	UFUNCTION()
+	void OnCapsuleBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
+		UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
+
+	UFUNCTION()
+	void OnCapsuleHit(UPrimitiveComponent* HitComponent, AActor* OtherActor,
+		UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
+
+	// Daño de contacto continuo: si un enemigo sigue tocándonos al acabar la invulnerabilidad, vuelve a dañar
+	void ApplyDamageFromOverlappingSources();
+
 	void CreateDefaultInputIfNeeded();
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);

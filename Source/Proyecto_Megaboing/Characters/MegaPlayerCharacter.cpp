@@ -1,5 +1,8 @@
 #include "MegaPlayerCharacter.h"
 #include "MegaCharacterData.h"
+#include "Combat/MegaCollision.h"
+#include "Combat/MegaDamageLibrary.h"
+#include "Combat/MegaHealthComponent.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -19,6 +22,13 @@ AMegaPlayerCharacter::AMegaPlayerCharacter()
 	PrimaryActorTick.bCanEverTick = true;
 
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.f);
+
+	// Perfil "MegaPlayer" (DefaultEngine.ini): como Pawn, pero solapa con Enemy y EnemyProjectile
+	GetCapsuleComponent()->SetCollisionProfileName(MegaCollision::PlayerProfile);
+	GetCapsuleComponent()->SetGenerateOverlapEvents(true);
+	GetCapsuleComponent()->SetNotifyRigidBodyCollision(true);
+
+	HealthComponent = CreateDefaultSubobject<UMegaHealthComponent>(TEXT("HealthComponent"));
 
 	// La rotación del personaje la controlamos nosotros en Tick (suavizada hacia el yaw de la cámara)
 	bUseControllerRotationPitch = false;
@@ -48,6 +58,10 @@ void AMegaPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	GetCapsuleComponent()->OnComponentBeginOverlap.AddDynamic(this, &AMegaPlayerCharacter::OnCapsuleBeginOverlap);
+	GetCapsuleComponent()->OnComponentHit.AddDynamic(this, &AMegaPlayerCharacter::OnCapsuleHit);
+	HealthComponent->OnDeath.AddDynamic(this, &AMegaPlayerCharacter::HandleDeath);
+
 	ApplyCharacterData();
 	CameraBoom->TargetArmLength = CameraDistance;
 	bIsInAir = GetCharacterMovement()->IsFalling();
@@ -58,7 +72,7 @@ void AMegaPlayerCharacter::ApplyCharacterData()
 	if (!CharacterData)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("%s: no tiene CharacterData asignado; se usan los valores por defecto."), *GetName());
-		CurrentHealth = GetMaxHealth();
+		HealthComponent->InitializeHealth(HealthComponent->GetMaxHealth());
 		return;
 	}
 
@@ -67,12 +81,17 @@ void AMegaPlayerCharacter::ApplyCharacterData()
 	MoveComp->JumpZVelocity = CharacterData->JumpZVelocity;
 	MoveComp->AirControl = CharacterData->AirControl;
 
-	CurrentHealth = CharacterData->MaxHealth;
+	HealthComponent->InitializeHealth(CharacterData->MaxHealth);
+}
+
+float AMegaPlayerCharacter::GetCurrentHealth() const
+{
+	return HealthComponent->GetCurrentHealth();
 }
 
 float AMegaPlayerCharacter::GetMaxHealth() const
 {
-	return CharacterData ? CharacterData->MaxHealth : 100.f;
+	return HealthComponent->GetMaxHealth();
 }
 
 void AMegaPlayerCharacter::Tick(float DeltaSeconds)
@@ -92,6 +111,8 @@ void AMegaPlayerCharacter::Tick(float DeltaSeconds)
 			: Target;
 		SetActorRotation(NewRotation);
 	}
+
+	ApplyDamageFromOverlappingSources();
 }
 
 // ---------------------------------------------------------------------------
@@ -219,6 +240,52 @@ void AMegaPlayerCharacter::Look(const FInputActionValue& Value)
 		CameraPitchMin, CameraPitchMax);
 	ControlRotation.Roll = 0.f;
 	Controller->SetControlRotation(ControlRotation);
+}
+
+// ---------------------------------------------------------------------------
+// Vida y daño
+// ---------------------------------------------------------------------------
+
+float AMegaPlayerCharacter::ReceiveMegaDamage_Implementation(float Amount, AActor* DamageCauser)
+{
+	return HealthComponent->ApplyDamage(Amount, DamageCauser);
+}
+
+void AMegaPlayerCharacter::OnCapsuleBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
+	UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
+{
+	UMegaDamageLibrary::ApplyContactDamage(OtherActor, this);
+}
+
+void AMegaPlayerCharacter::OnCapsuleHit(UPrimitiveComponent* HitComponent, AActor* OtherActor,
+	UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
+{
+	UMegaDamageLibrary::ApplyContactDamage(OtherActor, this);
+}
+
+void AMegaPlayerCharacter::ApplyDamageFromOverlappingSources()
+{
+	if (HealthComponent->IsDead() || HealthComponent->IsInvulnerable())
+	{
+		return;
+	}
+
+	TArray<AActor*> Overlapping;
+	GetCapsuleComponent()->GetOverlappingActors(Overlapping);
+	for (AActor* Other : Overlapping)
+	{
+		// En cuanto un golpe entra, la invulnerabilidad bloquea el resto este frame
+		if (UMegaDamageLibrary::ApplyContactDamage(Other, this) > 0.f)
+		{
+			break;
+		}
+	}
+}
+
+void AMegaPlayerCharacter::HandleDeath(UMegaHealthComponent* DeadHealthComponent, AActor* Killer)
+{
+	UE_LOG(LogTemp, Log, TEXT("%s ha muerto (causante: %s)"), *GetName(), *GetNameSafe(Killer));
+	GetCharacterMovement()->DisableMovement();
 }
 
 // ---------------------------------------------------------------------------
