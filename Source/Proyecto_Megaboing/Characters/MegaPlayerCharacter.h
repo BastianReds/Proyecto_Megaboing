@@ -11,6 +11,7 @@ class UInputAction;
 class UInputMappingContext;
 class UMegaCharacterData;
 class UMegaHealthComponent;
+class UMegaWeaponComponent;
 class UPrimitiveComponent;
 struct FInputActionValue;
 
@@ -51,6 +52,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Mega|Personaje")
 	UMegaHealthComponent* GetHealthComponent() const { return HealthComponent; }
+
+	UFUNCTION(BlueprintPure, Category = "Mega|Personaje")
+	UMegaWeaponComponent* GetWeaponComponent() const { return WeaponComponent; }
 
 	// IMegaDamageable: todo el daño al jugador entra por aquí
 	virtual float ReceiveMegaDamage_Implementation(float Amount, AActor* DamageCauser) override;
@@ -97,6 +101,10 @@ protected:
 	// Vida (la máxima se toma de CharacterData); dentro se ajusta la invulnerabilidad
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mega|Componentes")
 	TObjectPtr<UMegaHealthComponent> HealthComponent;
+
+	// Armas equipadas con ataque automático; dentro se asignan las armas iniciales
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mega|Componentes")
+	TObjectPtr<UMegaWeaponComponent> WeaponComponent;
 
 	// ---------- Datos ----------
 
