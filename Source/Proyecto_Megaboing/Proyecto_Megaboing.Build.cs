@@ -12,6 +12,9 @@ public class Proyecto_Megaboing : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] {  });
 
+		// Permite incluir con rutas desde la raíz del módulo (p. ej. "Combat/MegaHealthComponent.h")
+		PublicIncludePaths.Add(ModuleDirectory);
+
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 		
