@@ -1,0 +1,94 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DataAsset.h"
+#include "MegaWaveData.generated.h"
+
+class AMegaEnemy;
+class UCurveFloat;
+class UMegaEnemyData;
+
+// Un tipo de enemigo que puede aparecer en las oleadas
+USTRUCT(BlueprintType)
+struct FMegaWaveEnemyEntry
+{
+	GENERATED_BODY()
+
+	// Blueprint del enemigo (hijo de AMegaEnemy, con su malla y animaciones)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Oleada")
+	TSubclassOf<AMegaEnemy> EnemyClass;
+
+	// Valores del enemigo. Vacío = el EnemyData que tenga asignado el Blueprint
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Oleada")
+	TObjectPtr<UMegaEnemyData> EnemyDataOverride;
+
+	// Peso de aparición: con pesos 3 y 1, el primero sale 3 veces más que el segundo
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Oleada", meta = (ClampMin = "0.0"))
+	float SpawnWeight = 1.f;
+
+	// Segundos de partida a partir de los que puede aparecer (0 = desde el principio)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Oleada", meta = (ClampMin = "0.0", Units = "s"))
+	float StartTime = 0.f;
+
+	// Enemigos de este tipo que se crean ocultos al empezar, para no crear actores en mitad de la partida
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Oleada", meta = (ClampMin = "0"))
+	int32 PrewarmCount = 20;
+};
+
+/**
+ * Configuración de las oleadas. El eje X de todas las curvas es el tiempo de
+ * partida en segundos (desde que empiezan las oleadas). Sin curva se usa el valor por defecto.
+ */
+UCLASS(BlueprintType)
+class PROYECTO_MEGABOING_API UMegaWaveData : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	// Tipos de enemigo y su peso de aparición
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemigos")
+	TArray<FMegaWaveEnemyEntry> Enemies;
+
+	// ---------- Curvas (X = segundos de partida) ----------
+
+	// Enemigos que aparecen por segundo
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Curvas")
+	TObjectPtr<UCurveFloat> SpawnRateCurve;
+
+	// Multiplicador de la vida de los enemigos que aparecen
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Curvas")
+	TObjectPtr<UCurveFloat> HealthMultiplierCurve;
+
+	// Multiplicador del daño por contacto de los enemigos que aparecen
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Curvas")
+	TObjectPtr<UCurveFloat> DamageMultiplierCurve;
+
+	// Máximo de enemigos vivos a la vez (al llegar, se reciclan los más lejanos)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Curvas")
+	TObjectPtr<UCurveFloat> MaxAliveCurve;
+
+	// ---------- Valores sin curva ----------
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sin curva", meta = (ClampMin = "0.0"))
+	float DefaultSpawnRate = 1.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sin curva", meta = (ClampMin = "1"))
+	int32 DefaultMaxAlive = 60;
+
+	// ---------- Consultas ----------
+
+	UFUNCTION(BlueprintPure, Category = "Mega|Oleadas")
+	float GetSpawnRate(float TimeSeconds) const;
+
+	UFUNCTION(BlueprintPure, Category = "Mega|Oleadas")
+	float GetHealthMultiplier(float TimeSeconds) const;
+
+	UFUNCTION(BlueprintPure, Category = "Mega|Oleadas")
+	float GetDamageMultiplier(float TimeSeconds) const;
+
+	UFUNCTION(BlueprintPure, Category = "Mega|Oleadas")
+	int32 GetMaxAlive(float TimeSeconds) const;
+
+	// Elige un tipo de enemigo al azar según los pesos, entre los disponibles en ese momento. nullptr si ninguno
+	const FMegaWaveEnemyEntry* PickEnemy(float TimeSeconds) const;
+};
