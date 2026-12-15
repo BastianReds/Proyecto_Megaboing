@@ -67,6 +67,7 @@ void AMegaPlayerCharacter::BeginPlay()
 	GetCapsuleComponent()->OnComponentBeginOverlap.AddDynamic(this, &AMegaPlayerCharacter::OnCapsuleBeginOverlap);
 	GetCapsuleComponent()->OnComponentHit.AddDynamic(this, &AMegaPlayerCharacter::OnCapsuleHit);
 	HealthComponent->OnDeath.AddDynamic(this, &AMegaPlayerCharacter::HandleDeath);
+	WeaponComponent->OnMeleeAttack.AddDynamic(this, &AMegaPlayerCharacter::HandleMeleeAttack);
 
 	ApplyCharacterData();
 	CameraBoom->TargetArmLength = CameraDistance;
@@ -306,6 +307,11 @@ void AMegaPlayerCharacter::ApplyDamageFromOverlappingSources()
 			break;
 		}
 	}
+}
+
+void AMegaPlayerCharacter::HandleMeleeAttack(const FMegaMeleeAttackInfo& AttackInfo)
+{
+	ReceiveMeleeAttack(AttackInfo);
 }
 
 void AMegaPlayerCharacter::HandleDeath(UMegaHealthComponent* DeadHealthComponent, AActor* Killer)

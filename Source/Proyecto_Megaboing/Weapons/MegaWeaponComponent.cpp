@@ -217,6 +217,11 @@ void UMegaWeaponComponent::NotifyWeaponFired(UMegaWeaponInstance* Weapon, AActor
 	OnWeaponFired.Broadcast(Weapon, Target, MuzzleLocation);
 }
 
+void UMegaWeaponComponent::NotifyMeleeAttack(const FMegaMeleeAttackInfo& AttackInfo)
+{
+	OnMeleeAttack.Broadcast(AttackInfo);
+}
+
 // ---------------------------------------------------------------------------
 // Comando de consola de prueba: MegaGiveWeapon <nombre del asset>
 // ---------------------------------------------------------------------------

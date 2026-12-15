@@ -80,8 +80,8 @@ protected:
 	// Se llama cada frame antes del cooldown (p. ej. para soltar los disparos pendientes de una ráfaga)
 	virtual void UpdateWeapon(float DeltaSeconds) {}
 
-	// Objetivo para el próximo ataque, o nullptr
-	AActor* SelectTarget(AActor* SharedNearestTarget);
+	// Objetivo para el próximo ataque, o nullptr (el arma espera cargada)
+	virtual AActor* SelectTarget(AActor* SharedNearestTarget);
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Mega|Arma")
 	TObjectPtr<UMegaWeaponData> WeaponData;
