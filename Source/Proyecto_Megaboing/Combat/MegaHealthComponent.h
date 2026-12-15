@@ -37,6 +37,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mega|Vida")
 	float ApplyDamage(float Amount, AActor* DamageCauser);
 
+	/**
+	 * Cambia la vida máxima en partida sin rellenar la vida (para mejoras).
+	 * Si bHealIncrease y la máxima sube, la vida actual sube lo mismo; si baja, se recorta.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Mega|Vida")
+	void SetMaxHealth(float NewMaxHealth, bool bHealIncrease = true);
+
 	// Cura sin pasar de la vida máxima. Devuelve lo realmente curado.
 	UFUNCTION(BlueprintCallable, Category = "Mega|Vida")
 	float Heal(float Amount);

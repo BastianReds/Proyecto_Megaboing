@@ -260,3 +260,38 @@ void UMegaMeleeWeaponInstance::DrawDebugArc(bool bJustAttacked) const
 	}
 #endif
 }
+
+// ---------------------------------------------------------------------------
+// Mejoras
+// ---------------------------------------------------------------------------
+
+bool UMegaMeleeWeaponInstance::GetStatValue(EMegaWeaponStat Stat, float& OutValue) const
+{
+	switch (Stat)
+	{
+	case EMegaWeaponStat::Area:
+		OutValue = Radius;
+		return true;
+	case EMegaWeaponStat::Range:
+		// El cuerpo a cuerpo no tiene rango propio: lo marca el radio (usa Área)
+		return false;
+	default:
+		return Super::GetStatValue(Stat, OutValue);
+	}
+}
+
+bool UMegaMeleeWeaponInstance::SetStatValue(EMegaWeaponStat Stat, float NewValue)
+{
+	switch (Stat)
+	{
+	case EMegaWeaponStat::Area:
+		Radius = FMath::Max(1.f, NewValue);
+		// Igual que en InitializeFromData: la búsqueda compartida del componente usa Range
+		Range = Radius;
+		return true;
+	case EMegaWeaponStat::Range:
+		return false;
+	default:
+		return Super::SetStatValue(Stat, NewValue);
+	}
+}

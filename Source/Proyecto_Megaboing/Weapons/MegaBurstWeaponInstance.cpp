@@ -77,3 +77,38 @@ void UMegaBurstWeaponInstance::UpdateWeapon(float DeltaSeconds)
 		TimeUntilNextBurstShot += FMath::Max(TimeBetweenBurstShots, MinBurstShotInterval);
 	}
 }
+
+// ---------------------------------------------------------------------------
+// Mejoras
+// ---------------------------------------------------------------------------
+
+bool UMegaBurstWeaponInstance::GetStatValue(EMegaWeaponStat Stat, float& OutValue) const
+{
+	switch (Stat)
+	{
+	case EMegaWeaponStat::AttackSpeed:
+		// Ráfagas por segundo: la ráfaga no usa ShotsPerSecond, su cadencia la marca la recarga
+		OutValue = BurstCooldown > 0.f ? 1.f / BurstCooldown : 0.f;
+		return true;
+	case EMegaWeaponStat::ShotsPerBurst:
+		OutValue = (float)ShotsPerBurst;
+		return true;
+	default:
+		return Super::GetStatValue(Stat, OutValue);
+	}
+}
+
+bool UMegaBurstWeaponInstance::SetStatValue(EMegaWeaponStat Stat, float NewValue)
+{
+	switch (Stat)
+	{
+	case EMegaWeaponStat::AttackSpeed:
+		BurstCooldown = 1.f / FMath::Max(NewValue, 0.01f);
+		return true;
+	case EMegaWeaponStat::ShotsPerBurst:
+		ShotsPerBurst = FMath::Max(1, FMath::RoundToInt(NewValue));
+		return true;
+	default:
+		return Super::SetStatValue(Stat, NewValue);
+	}
+}

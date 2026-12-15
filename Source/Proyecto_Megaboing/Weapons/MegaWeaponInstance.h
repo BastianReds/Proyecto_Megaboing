@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
 #include "MegaWeaponData.h"
+#include "Upgrades/MegaUpgradeTypes.h"
 #include "MegaWeaponInstance.generated.h"
 
 class UMegaWeaponComponent;
@@ -55,6 +56,26 @@ public:
 	bool IsDirectionInAimZone(FVector Direction) const;
 
 	virtual UWorld* GetWorld() const override;
+
+	// ---------- Mejoras ----------
+
+	// true si este tipo de arma tiene esa estadística (p. ej. el cuerpo a cuerpo no tiene Perforación)
+	UFUNCTION(BlueprintPure, Category = "Mega|Arma|Mejoras")
+	bool SupportsStat(EMegaWeaponStat Stat) const;
+
+	// Valor actual de una estadística en esta instancia (0 si no la tiene). Útil para la UI
+	UFUNCTION(BlueprintPure, Category = "Mega|Arma|Mejoras", meta = (DisplayName = "Get Stat Value"))
+	float GetStatValueForUI(EMegaWeaponStat Stat) const;
+
+	// Aplica un modificador a esta instancia (nunca al Data Asset). Devuelve false si no tiene la estadística
+	UFUNCTION(BlueprintCallable, Category = "Mega|Arma|Mejoras")
+	bool ApplyStatModifier(EMegaWeaponStat Stat, const FMegaModifier& Modifier);
+
+	// Lee una estadística; false si este tipo de arma no la tiene. Las clases hijas añaden las suyas
+	virtual bool GetStatValue(EMegaWeaponStat Stat, float& OutValue) const;
+
+	// Escribe una estadística (limitándola a valores válidos); false si no la tiene
+	virtual bool SetStatValue(EMegaWeaponStat Stat, float NewValue);
 
 	// ---------- Estadísticas copiadas del asset (las mejoras cambian estas) ----------
 

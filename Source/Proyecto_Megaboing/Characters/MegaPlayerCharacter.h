@@ -14,6 +14,7 @@ class UMegaCharacterData;
 class UMegaHealthComponent;
 class UMegaWeaponComponent;
 class UMegaLevelComponent;
+class UMegaUpgradeComponent;
 class UPrimitiveComponent;
 struct FInputActionValue;
 
@@ -60,6 +61,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Mega|Personaje")
 	UMegaLevelComponent* GetLevelComponent() const { return LevelComponent; }
+
+	UFUNCTION(BlueprintPure, Category = "Mega|Personaje")
+	UMegaUpgradeComponent* GetUpgradeComponent() const { return UpgradeComponent; }
 
 	// IMegaDamageable: todo el daño al jugador entra por aquí
 	virtual float ReceiveMegaDamage_Implementation(float Amount, AActor* DamageCauser) override;
@@ -114,6 +118,10 @@ protected:
 	// XP, nivel y recogida de gemas (radio del imán, Blueprint de la gema, fusión)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mega|Componentes")
 	TObjectPtr<UMegaLevelComponent> LevelComponent;
+
+	// Mejoras al subir de nivel; dentro se asignan las mejoras disponibles y el widget de la pantalla
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mega|Componentes")
+	TObjectPtr<UMegaUpgradeComponent> UpgradeComponent;
 
 	// ---------- Datos ----------
 

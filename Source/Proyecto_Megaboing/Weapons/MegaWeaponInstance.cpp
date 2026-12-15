@@ -176,3 +176,67 @@ void UMegaWeaponInstance::TickWeapon(float DeltaSeconds, AActor* SharedNearestTa
 	// No acumular ataques atrasados
 	CooldownRemaining = FMath::Max(CooldownRemaining, 0.f);
 }
+
+// ---------------------------------------------------------------------------
+// Mejoras
+// ---------------------------------------------------------------------------
+
+bool UMegaWeaponInstance::SupportsStat(EMegaWeaponStat Stat) const
+{
+	float Unused = 0.f;
+	return GetStatValue(Stat, Unused);
+}
+
+float UMegaWeaponInstance::GetStatValueForUI(EMegaWeaponStat Stat) const
+{
+	float Value = 0.f;
+	GetStatValue(Stat, Value);
+	return Value;
+}
+
+bool UMegaWeaponInstance::ApplyStatModifier(EMegaWeaponStat Stat, const FMegaModifier& Modifier)
+{
+	float Current = 0.f;
+	if (!GetStatValue(Stat, Current))
+	{
+		return false;
+	}
+	return SetStatValue(Stat, Modifier.Apply(Current));
+}
+
+bool UMegaWeaponInstance::GetStatValue(EMegaWeaponStat Stat, float& OutValue) const
+{
+	switch (Stat)
+	{
+	case EMegaWeaponStat::Damage:
+		OutValue = BaseDamage;
+		return true;
+	case EMegaWeaponStat::AttackSpeed:
+		// Ataques por segundo
+		OutValue = AttackInterval > 0.f ? 1.f / AttackInterval : 0.f;
+		return true;
+	case EMegaWeaponStat::Range:
+		OutValue = Range;
+		return true;
+	default:
+		return false;
+	}
+}
+
+bool UMegaWeaponInstance::SetStatValue(EMegaWeaponStat Stat, float NewValue)
+{
+	switch (Stat)
+	{
+	case EMegaWeaponStat::Damage:
+		BaseDamage = FMath::Max(0.f, NewValue);
+		return true;
+	case EMegaWeaponStat::AttackSpeed:
+		AttackInterval = 1.f / FMath::Max(NewValue, 0.01f);
+		return true;
+	case EMegaWeaponStat::Range:
+		Range = FMath::Max(0.f, NewValue);
+		return true;
+	default:
+		return false;
+	}
+}

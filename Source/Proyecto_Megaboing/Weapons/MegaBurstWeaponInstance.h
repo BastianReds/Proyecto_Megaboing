@@ -21,6 +21,8 @@ public:
 	virtual float GetCooldownDuration() const override;
 	virtual float GetDamagePerSecond() const override;
 	virtual int32 EstimateProjectilesInFlight() const override;
+	virtual bool GetStatValue(EMegaWeaponStat Stat, float& OutValue) const override;
+	virtual bool SetStatValue(EMegaWeaponStat Stat, float NewValue) override;
 
 	UFUNCTION(BlueprintPure, Category = "Mega|Arma|Ráfaga")
 	bool IsBursting() const { return BurstShotsRemaining > 0; }

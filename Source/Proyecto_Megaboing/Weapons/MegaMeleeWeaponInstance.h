@@ -17,6 +17,8 @@ class PROYECTO_MEGABOING_API UMegaMeleeWeaponInstance : public UMegaWeaponInstan
 
 public:
 	virtual void InitializeFromData(UMegaWeaponData* InData) override;
+	virtual bool GetStatValue(EMegaWeaponStat Stat, float& OutValue) const override;
+	virtual bool SetStatValue(EMegaWeaponStat Stat, float NewValue) override;
 
 	// Hacia dónde mira el arco ahora mismo (yaw del jugador o la orientación fija del mundo)
 	UFUNCTION(BlueprintPure, Category = "Mega|Arma|Cuerpo a cuerpo")

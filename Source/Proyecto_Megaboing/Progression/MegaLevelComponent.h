@@ -35,6 +35,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mega|XP")
 	float AddXP(float Amount, bool bApplyMultiplier = true);
 
+	// Sube un nivel sin gastar XP (pruebas / recompensas). Devuelve false si ya está en el máximo
+	UFUNCTION(BlueprintCallable, Category = "Mega|XP")
+	bool ForceLevelUp();
+
 	UFUNCTION(BlueprintPure, Category = "Mega|XP")
 	int32 GetLevel() const { return Level; }
 

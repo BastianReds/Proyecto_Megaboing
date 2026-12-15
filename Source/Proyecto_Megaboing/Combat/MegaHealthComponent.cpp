@@ -78,3 +78,21 @@ float UMegaHealthComponent::Heal(float Amount)
 	}
 	return Healed;
 }
+
+void UMegaHealthComponent::SetMaxHealth(float NewMaxHealth, bool bHealIncrease)
+{
+	const float OldMax = MaxHealth;
+	const float OldHealth = CurrentHealth;
+	MaxHealth = FMath::Max(1.f, NewMaxHealth);
+
+	if (!bIsDead)
+	{
+		if (bHealIncrease && MaxHealth > OldMax)
+		{
+			CurrentHealth += MaxHealth - OldMax;
+		}
+		CurrentHealth = FMath::Min(CurrentHealth, MaxHealth);
+	}
+
+	OnHealthChanged.Broadcast(this, CurrentHealth, MaxHealth, CurrentHealth - OldHealth, nullptr);
+}
