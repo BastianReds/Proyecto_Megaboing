@@ -1,5 +1,6 @@
 #include "MegaEnemy.h"
 #include "MegaEnemyData.h"
+#include "MegaEnemyPoolSubsystem.h"
 #include "Combat/MegaCollision.h"
 #include "Combat/MegaDamageLibrary.h"
 #include "Combat/MegaHealthComponent.h"
@@ -46,6 +47,7 @@ void AMegaEnemy::BeginPlay()
 	Super::BeginPlay();
 
 	HealthComponent->OnDeath.AddDynamic(this, &AMegaEnemy::HandleDeath);
+	DefaultCapsuleCollision = GetCapsuleComponent()->GetCollisionEnabled();
 	ApplyEnemyData();
 	IgnoreCameraCollision();
 }
@@ -71,12 +73,105 @@ void AMegaEnemy::ApplyEnemyData()
 	}
 
 	GetCharacterMovement()->MaxWalkSpeed = EnemyData->MoveSpeed;
-	HealthComponent->InitializeHealth(EnemyData->MaxHealth);
+	HealthComponent->InitializeHealth(EnemyData->MaxHealth * HealthMultiplier);
 }
 
 bool AMegaEnemy::IsDead() const
 {
-	return HealthComponent->IsDead();
+	return bInPool || HealthComponent->IsDead();
+}
+
+void AMegaEnemy::ActivateFromPool(const FVector& Location, const FRotator& Rotation, UMegaEnemyData* NewEnemyData,
+	float InHealthMultiplier, float InDamageMultiplier)
+{
+	GetWorldTimerManager().ClearTimer(ReturnToPoolTimer);
+
+	if (NewEnemyData)
+	{
+		EnemyData = NewEnemyData;
+	}
+	HealthMultiplier = FMath::Max(0.01f, InHealthMultiplier);
+	DamageMultiplier = FMath::Max(0.f, InDamageMultiplier);
+
+	// Teletransporte sin barrido (la colisión sigue apagada en este momento)
+	SetActorLocationAndRotation(Location, Rotation, false, nullptr, ETeleportType::ResetPhysics);
+
+	GetCapsuleComponent()->SetCollisionEnabled(DefaultCapsuleCollision);
+	SetActorEnableCollision(true);
+	SetActorHiddenInGame(false);
+
+	SetActorTickEnabled(true);
+	for (const TWeakObjectPtr<UActorComponent>& Component : PausedTickComponents)
+	{
+		if (Component.IsValid())
+		{
+			Component->SetComponentTickEnabled(true);
+		}
+	}
+	PausedTickComponents.Reset();
+
+	// Sin controlador el movimiento no se procesa
+	if (!GetController())
+	{
+		SpawnDefaultController();
+	}
+	if (AController* MyController = GetController())
+	{
+		MyController->SetActorTickEnabled(true);
+	}
+
+	// Estado y velocidad desde cero
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	MoveComp->SetDefaultMovementMode();
+	MoveComp->StopMovementImmediately();
+
+	// Vida (con multiplicador) y velocidad máxima del Data Asset
+	ApplyEnemyData();
+	bInPool = false;
+
+	ReceiveEnemyActivated();
+}
+
+void AMegaEnemy::DeactivateToPool()
+{
+	GetWorldTimerManager().ClearTimer(ReturnToPoolTimer);
+	bInPool = true;
+
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	MoveComp->StopMovementImmediately();
+	MoveComp->DisableMovement();
+
+	SetActorHiddenInGame(true);
+	SetActorEnableCollision(false);
+
+	// Sin tick: ni el actor ni sus componentes (movimiento, animación...) ni su controlador
+	SetActorTickEnabled(false);
+	TInlineComponentArray<UActorComponent*> Components(this);
+	for (UActorComponent* Component : Components)
+	{
+		if (Component->IsComponentTickEnabled())
+		{
+			Component->SetComponentTickEnabled(false);
+			PausedTickComponents.AddUnique(Component);
+		}
+	}
+	if (AController* MyController = GetController())
+	{
+		MyController->SetActorTickEnabled(false);
+	}
+}
+
+void AMegaEnemy::ReturnToPool()
+{
+	UMegaEnemyPoolSubsystem* Pool = GetWorld() ? GetWorld()->GetSubsystem<UMegaEnemyPoolSubsystem>() : nullptr;
+	if (Pool)
+	{
+		Pool->ReleaseEnemy(this);
+	}
+	else
+	{
+		Destroy();
+	}
 }
 
 void AMegaEnemy::Tick(float DeltaSeconds)
@@ -108,6 +203,10 @@ void AMegaEnemy::Tick(float DeltaSeconds)
 
 float AMegaEnemy::ReceiveMegaDamage_Implementation(float Amount, AActor* DamageCauser)
 {
+	if (bInPool)
+	{
+		return 0.f;
+	}
 	return HealthComponent->ApplyDamage(Amount, DamageCauser);
 }
 
@@ -117,7 +216,7 @@ float AMegaEnemy::GetContactDamage_Implementation() const
 	{
 		return 0.f;
 	}
-	return EnemyData->ContactDamage;
+	return EnemyData->ContactDamage * DamageMultiplier;
 }
 
 void AMegaEnemy::HandleDeath(UMegaHealthComponent* DeadHealthComponent, AActor* Killer)
@@ -126,11 +225,27 @@ void AMegaEnemy::HandleDeath(UMegaHealthComponent* DeadHealthComponent, AActor* 
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->DisableMovement();
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	DetachFromControllerPendingDestroy();
+	if (!bPooled)
+	{
+		// Los del pool conservan su controlador para reutilizarlo
+		DetachFromControllerPendingDestroy();
+	}
 
 	ReceiveEnemyDied(Killer);
 
-	if (DeathDestroyDelay > 0.f)
+	if (bPooled)
+	{
+		// Al pool tras el retraso (o en el siguiente frame: ahora estamos dentro del evento de daño)
+		if (DeathDestroyDelay > 0.f)
+		{
+			GetWorldTimerManager().SetTimer(ReturnToPoolTimer, this, &AMegaEnemy::ReturnToPool, DeathDestroyDelay, false);
+		}
+		else
+		{
+			ReturnToPoolTimer = GetWorldTimerManager().SetTimerForNextTick(this, &AMegaEnemy::ReturnToPool);
+		}
+	}
+	else if (DeathDestroyDelay > 0.f)
 	{
 		SetLifeSpan(DeathDestroyDelay);
 	}

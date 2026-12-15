@@ -32,7 +32,26 @@ public:
 	UMegaHealthComponent* GetHealthComponent() const { return HealthComponent; }
 
 	UFUNCTION(BlueprintPure, Category = "Mega|Enemigo")
+	UMegaEnemyData* GetEnemyData() const { return EnemyData; }
+
+	// Muerto o guardado en el pool (en ambos casos no cuenta como objetivo ni hace daño)
+	UFUNCTION(BlueprintPure, Category = "Mega|Enemigo")
 	bool IsDead() const;
+
+	// ---------- Pool (solo lo usa UMegaEnemyPoolSubsystem) ----------
+
+	// Lo marca como gestionado por el pool: al morir vuelve al pool en vez de destruirse
+	void MarkAsPooled() { bPooled = true; }
+
+	// Lo saca del pool: lo coloca, reinicia vida, estado y velocidad, y lo vuelve a activar
+	void ActivateFromPool(const FVector& Location, const FRotator& Rotation, UMegaEnemyData* NewEnemyData,
+		float InHealthMultiplier, float InDamageMultiplier);
+
+	// Lo apaga (sin tick, sin colisión, oculto) para guardarlo en el pool
+	void DeactivateToPool();
+
+	UFUNCTION(BlueprintPure, Category = "Mega|Enemigo")
+	bool IsInPool() const { return bInPool; }
 
 	// IMegaDamageable: todo el daño al enemigo entra por aquí
 	virtual float ReceiveMegaDamage_Implementation(float Amount, AActor* DamageCauser) override;
@@ -46,6 +65,10 @@ protected:
 	// Para efectos de muerte en Blueprint (animación, partículas, sonido, soltar XP...)
 	UFUNCTION(BlueprintImplementableEvent, Category = "Mega|Enemigo", meta = (DisplayName = "On Enemy Died"))
 	void ReceiveEnemyDied(AActor* Killer);
+
+	// Al reaparecer desde el pool: reinicia aquí lo visual (animación de muerte, materiales, efectos...)
+	UFUNCTION(BlueprintImplementableEvent, Category = "Mega|Enemigo", meta = (DisplayName = "On Enemy Activated"))
+	void ReceiveEnemyActivated();
 
 	// ---------- Componentes ----------
 
@@ -66,6 +89,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Enemigo", meta = (ClampMin = "0.0"))
 	float DeathDestroyDelay = 2.f;
 
+	// Multiplicadores de la oleada (los fija el spawner al aparecer; 1 = valores del Data Asset)
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Mega|Enemigo")
+	float HealthMultiplier = 1.f;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Mega|Enemigo")
+	float DamageMultiplier = 1.f;
+
 private:
 	UFUNCTION()
 	void HandleDeath(UMegaHealthComponent* DeadHealthComponent, AActor* Killer);
@@ -75,4 +105,18 @@ private:
 
 	// Jugador al que persigue (se busca de nuevo si deja de ser válido)
 	TWeakObjectPtr<APawn> TargetPawn;
+
+	// Tras la animación de muerte, vuelve al pool
+	void ReturnToPool();
+
+	bool bPooled = false;
+	bool bInPool = false;
+
+	// Colisión original de la cápsula (la muerte la apaga y al reutilizarlo se restaura)
+	ECollisionEnabled::Type DefaultCapsuleCollision = ECollisionEnabled::QueryAndPhysics;
+
+	// Componentes con tick que se pausaron al guardarlo en el pool
+	TArray<TWeakObjectPtr<UActorComponent>> PausedTickComponents;
+
+	FTimerHandle ReturnToPoolTimer;
 };
