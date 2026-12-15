@@ -4,6 +4,7 @@
 #include "Combat/MegaCollision.h"
 #include "Combat/MegaDamageLibrary.h"
 #include "Combat/MegaHealthComponent.h"
+#include "Progression/MegaXPSubsystem.h"
 
 #include "Components/CapsuleComponent.h"
 #include "EngineUtils.h"
@@ -229,6 +230,16 @@ void AMegaEnemy::HandleDeath(UMegaHealthComponent* DeadHealthComponent, AActor* 
 	{
 		// Los del pool conservan su controlador para reutilizarlo
 		DetachFromControllerPendingDestroy();
+	}
+
+	// Gema de XP a sus pies
+	if (EnemyData && EnemyData->XPValue > 0.f)
+	{
+		if (UMegaXPSubsystem* XPSubsystem = GetWorld()->GetSubsystem<UMegaXPSubsystem>())
+		{
+			const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+			XPSubsystem->DropXP(Feet, EnemyData->XPValue);
+		}
 	}
 
 	ReceiveEnemyDied(Killer);

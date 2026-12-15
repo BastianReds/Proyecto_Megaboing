@@ -29,4 +29,8 @@ public:
 	// Daño que hace al jugador al tocarlo
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemigo", meta = (ClampMin = "0.0"))
 	float ContactDamage = 10.f;
+
+	// XP de la gema que suelta al morir (0 = no suelta gema)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemigo", meta = (ClampMin = "0.0"))
+	float XPValue = 1.f;
 };
