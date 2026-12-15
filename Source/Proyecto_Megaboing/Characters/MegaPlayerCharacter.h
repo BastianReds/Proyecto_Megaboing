@@ -13,6 +13,7 @@ class UInputMappingContext;
 class UMegaCharacterData;
 class UMegaHealthComponent;
 class UMegaWeaponComponent;
+class UMegaLevelComponent;
 class UPrimitiveComponent;
 struct FInputActionValue;
 
@@ -56,6 +57,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Mega|Personaje")
 	UMegaWeaponComponent* GetWeaponComponent() const { return WeaponComponent; }
+
+	UFUNCTION(BlueprintPure, Category = "Mega|Personaje")
+	UMegaLevelComponent* GetLevelComponent() const { return LevelComponent; }
 
 	// IMegaDamageable: todo el daño al jugador entra por aquí
 	virtual float ReceiveMegaDamage_Implementation(float Amount, AActor* DamageCauser) override;
@@ -106,6 +110,10 @@ protected:
 	// Armas equipadas con ataque automático; dentro se asignan las armas iniciales
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mega|Componentes")
 	TObjectPtr<UMegaWeaponComponent> WeaponComponent;
+
+	// XP, nivel y recogida de gemas (radio del imán, Blueprint de la gema, fusión)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mega|Componentes")
+	TObjectPtr<UMegaLevelComponent> LevelComponent;
 
 	// ---------- Datos ----------
 
