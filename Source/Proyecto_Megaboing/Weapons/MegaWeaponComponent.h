@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "MegaMeleeTypes.h"
 #include "MegaWeaponComponent.generated.h"
 
 class UMegaWeaponData;
@@ -9,6 +10,7 @@ class UMegaWeaponInstance;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMegaOnWeaponAdded, UMegaWeaponInstance*, Weapon);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FMegaOnWeaponFired, UMegaWeaponInstance*, Weapon, AActor*, Target, FVector, MuzzleLocation);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMegaOnMeleeAttack, const FMegaMeleeAttackInfo&, AttackInfo);
 
 /**
  * Armas equipadas del jugador. Cada arma (UMegaWeaponInstance) tiene su propio cooldown
@@ -61,6 +63,14 @@ public:
 
 	// Lo llaman las armas al atacar
 	void NotifyWeaponFired(UMegaWeaponInstance* Weapon, AActor* Target, const FVector& MuzzleLocation);
+
+	// Lo llaman las armas cuerpo a cuerpo al golpear
+	void NotifyMeleeAttack(const FMegaMeleeAttackInfo& AttackInfo);
+
+	// Cada golpe cuerpo a cuerpo (área, dirección, enemigos alcanzados). El personaje lo
+	// reenvía a su evento "On Melee Attack" para animación y VFX
+	UPROPERTY(BlueprintAssignable, Category = "Mega|Armas")
+	FMegaOnMeleeAttack OnMeleeAttack;
 
 	UPROPERTY(BlueprintAssignable, Category = "Mega|Armas")
 	FMegaOnWeaponAdded OnWeaponAdded;

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "Combat/MegaDamageInterfaces.h"
+#include "Weapons/MegaMeleeTypes.h"
 #include "MegaPlayerCharacter.generated.h"
 
 class UCameraComponent;
@@ -239,7 +240,15 @@ protected:
 	UFUNCTION()
 	void HandleDeath(UMegaHealthComponent* DeadHealthComponent, AActor* Killer);
 
+	// Cada golpe de un arma cuerpo a cuerpo: para la animación y los VFX/sonido del golpe.
+	// AttackInfo trae el centro, la orientación, el radio, el arco y los enemigos alcanzados
+	UFUNCTION(BlueprintImplementableEvent, Category = "Mega|Armas", meta = (DisplayName = "On Melee Attack"))
+	void ReceiveMeleeAttack(const FMegaMeleeAttackInfo& AttackInfo);
+
 private:
+	UFUNCTION()
+	void HandleMeleeAttack(const FMegaMeleeAttackInfo& AttackInfo);
+
 	UFUNCTION()
 	void OnCapsuleBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
 		UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);

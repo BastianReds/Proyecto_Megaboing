@@ -43,19 +43,22 @@ public:
 	TObjectPtr<UTexture2D> Icon;
 
 	// Distancia máxima (cm) a la que el arma elige objetivo y dispara
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arma", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arma",
+		meta = (ClampMin = "0.0", EditCondition = "bUsesTargeting", EditConditionHides, HideEditConditionToggle))
 	float Range = 1500.f;
 
 	// Zona en la que el arma busca objetivo, relativa a donde mira el jugador
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arma|Apuntado")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arma|Apuntado",
+		meta = (EditCondition = "bUsesTargeting", EditConditionHides, HideEditConditionToggle))
 	EMegaWeaponAimDirection AimDirection = EMegaWeaponAimDirection::Any;
 
 	// Apertura total del cono (grados). 90 = 45° a cada lado de la dirección elegida
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arma|Apuntado",
-		meta = (ClampMin = "1.0", ClampMax = "360.0", EditCondition = "AimDirection != EMegaWeaponAimDirection::Any", EditConditionHides))
+		meta = (ClampMin = "1.0", ClampMax = "360.0", EditCondition = "bUsesTargeting && AimDirection != EMegaWeaponAimDirection::Any", EditConditionHides))
 	float AimConeAngle = 90.f;
 
-	// Daño por ataque. Las armas de proyectiles no lo usan (tienen su propio "daño por proyectil")
+	// Daño por ataque (en el cuerpo a cuerpo: a cada enemigo alcanzado).
+	// Las armas de proyectiles no lo usan (tienen su propio "daño por proyectil")
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arma",
 		meta = (ClampMin = "0.0", EditCondition = "bUsesBaseAttackStats", EditConditionHides, HideEditConditionToggle))
 	float BaseDamage = 10.f;
@@ -85,6 +88,11 @@ protected:
 	// Las clases hijas que tienen su propio daño/cadencia lo ponen a false para ocultar BaseDamage y AttackInterval
 	UPROPERTY()
 	bool bUsesBaseAttackStats = true;
+
+	// Las armas que no apuntan a un objetivo (cuerpo a cuerpo en área) lo ponen a false
+	// para ocultar Range, AimDirection y AimConeAngle (tienen su propio radio y arco)
+	UPROPERTY()
+	bool bUsesTargeting = true;
 
 	void UpdateDamagePerSecondPreview();
 };
