@@ -16,14 +16,21 @@ void UMegaLevelUpWidget::ShowOptions(UMegaUpgradeComponent* InUpgradeComponent, 
 	Options = InOptions;
 	Level = InLevel;
 	RemainingAfterThis = InRemainingAfterThis;
+	// Tiempo real: el mundo puede estar en pausa (o en cámara lenta) mientras se elige
+	OptionsShownTime = FPlatformTime::Seconds();
 
 	ReceiveShowOptions(Options, Level, RemainingAfterThis);
+}
+
+bool UMegaLevelUpWidget::CanChooseNow() const
+{
+	return FPlatformTime::Seconds() - OptionsShownTime >= SelectionInputDelay;
 }
 
 bool UMegaLevelUpWidget::ChooseOption(int32 OptionIndex)
 {
 	UMegaUpgradeComponent* Component = UpgradeComponent.Get();
-	if (!Component || !Options.IsValidIndex(OptionIndex))
+	if (!Component || !Options.IsValidIndex(OptionIndex) || !CanChooseNow())
 	{
 		return false;
 	}

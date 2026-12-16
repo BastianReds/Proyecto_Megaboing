@@ -140,7 +140,8 @@ private:
 	UFUNCTION()
 	void HandleLevelUp(UMegaLevelComponent* LevelComponent, int32 NewLevel);
 
-	// Al morir: vacía la cola y quita el widget sin tocar entrada, ratón ni pausa
+	// Al morir: vacía la cola, cierra la pantalla y deshace nuestra pausa para que
+	// la secuencia de muerte (animación, cámara lenta) pueda reproducirse
 	UFUNCTION()
 	void HandleOwnerDeath(UMegaHealthComponent* HealthComponent, AActor* Killer);
 
@@ -149,8 +150,8 @@ private:
 	// Muestra el siguiente nivel en cola, o cierra la pantalla si no queda ninguno
 	void ShowNextLevelUp();
 	bool OpenScreen();
-	// bRestoreInputAndPause = false: solo quita el widget (lo usa la muerte)
-	void CloseScreen(bool bRestoreInputAndPause = true);
+	// Quita el widget, restaura entrada de juego y ratón, y deshace solo la pausa que pusimos nosotros
+	void CloseScreen();
 
 	APlayerController* GetOwnerPlayerController() const;
 	UMegaWeaponComponent* GetWeaponComponent() const;

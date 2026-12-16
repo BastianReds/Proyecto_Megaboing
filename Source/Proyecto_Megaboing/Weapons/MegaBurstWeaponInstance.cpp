@@ -84,9 +84,9 @@ bool UMegaBurstWeaponInstance::GetStatValue(EMegaWeaponStat Stat, float& OutValu
 	{
 	case EMegaWeaponStat::AttackSpeed:
 	{
-		// Ráfagas por segundo sobre el ciclo completo (disparos de la ráfaga + recarga)
-		const float Cycle = GetCooldownDuration();
-		OutValue = Cycle > 0.f ? 1.f / Cycle : 0.f;
+		// Ráfagas por segundo sobre el ciclo completo (disparos de la ráfaga + recarga),
+		// con el mismo mínimo que usa el tick al atacar
+		OutValue = 1.f / FMath::Max(GetCooldownDuration(), MinCooldown);
 		return true;
 	}
 	case EMegaWeaponStat::ShotsPerBurst:

@@ -61,10 +61,14 @@ bool UMegaUpgradeComponent::IsOwnerDead() const
 
 void UMegaUpgradeComponent::HandleOwnerDeath(UMegaHealthComponent* HealthComponent, AActor* Killer)
 {
-	// Un muerto no elige mejoras: se descartan los niveles pendientes y se quita el widget.
-	// La entrada, el ratón y la pausa quedan como los deje la lógica de muerte / game over
+	// Un muerto no elige mejoras: se descartan los niveles pendientes y se cierra la pantalla
+	// restaurando la entrada de juego y deshaciendo SOLO nuestra pausa. El juego tiene que seguir
+	// corriendo para la secuencia de muerte (animación, enemigos acercándose en cámara lenta).
+	// La cámara lenta usa la dilatación del tiempo, que este componente nunca toca.
+	// Una futura pantalla de game over debería abrirse después de "On Level Up Screen Closed"
+	// (o con un retraso tras la muerte) para no pisarse con este cierre.
 	PendingLevels.Reset();
-	CloseScreen(false);
+	CloseScreen();
 }
 
 void UMegaUpgradeComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -517,7 +521,7 @@ bool UMegaUpgradeComponent::OpenScreen()
 	return true;
 }
 
-void UMegaUpgradeComponent::CloseScreen(bool bRestoreInputAndPause)
+void UMegaUpgradeComponent::CloseScreen()
 {
 	if (!bScreenOpen)
 	{
@@ -534,15 +538,6 @@ void UMegaUpgradeComponent::CloseScreen(bool bRestoreInputAndPause)
 	// El controlador guardado al abrir: el personaje puede haberlo perdido (destruido, sin poseer)
 	APlayerController* PC = ScreenController.Get();
 	ScreenController.Reset();
-
-	if (!bRestoreInputAndPause)
-	{
-		// Otro sistema (p. ej. la pantalla de game over) puede haber tomado ya la entrada,
-		// el ratón y la pausa: no se tocan
-		bPausedByUs = false;
-		OnLevelUpScreenClosed.Broadcast();
-		return;
-	}
 
 	if (!PC)
 	{

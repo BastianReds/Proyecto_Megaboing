@@ -129,7 +129,8 @@ bool UMegaProjectileWeaponInstance::GetStatValue(EMegaWeaponStat Stat, float& Ou
 	switch (Stat)
 	{
 	case EMegaWeaponStat::Damage:				OutValue = DamagePerProjectile; return true;
-	case EMegaWeaponStat::AttackSpeed:			OutValue = ShotsPerSecond; return true;
+	// Disparos por segundo reales: el tick nunca ataca más a menudo que MinCooldown
+	case EMegaWeaponStat::AttackSpeed:			OutValue = FMath::Min(ShotsPerSecond, 1.f / MinCooldown); return true;
 	case EMegaWeaponStat::ProjectileCount:		OutValue = GetIntStatValue(Stat, ProjectilesPerShot); return true;
 	case EMegaWeaponStat::ProjectileSpeed:		OutValue = ProjectileSpeed; return true;
 	case EMegaWeaponStat::Pierce:				OutValue = GetIntStatValue(Stat, Pierce); return true;

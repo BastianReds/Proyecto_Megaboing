@@ -28,10 +28,22 @@ public:
 
 	/**
 	 * Elige la opción OptionIndex (0, 1 o 2). Llamar desde el botón de cada opción.
-	 * Devuelve false si el índice no es válido o la pantalla ya no está activa (doble clic).
+	 * Devuelve false si el índice no es válido, la pantalla ya no está activa, o las opciones
+	 * se mostraron hace menos de SelectionInputDelay (evita que un doble clic elija también
+	 * en la siguiente pantalla de la cola sin haberla visto).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mega|Mejoras")
 	bool ChooseOption(int32 OptionIndex);
+
+	// true si ya ha pasado SelectionInputDelay desde que se mostraron las opciones actuales
+	// (útil para atenuar los botones mientras tanto)
+	UFUNCTION(BlueprintPure, Category = "Mega|Mejoras")
+	bool CanChooseNow() const;
+
+	// Segundos (tiempo real, cuenta aunque el juego esté en pausa) en los que se ignoran
+	// las elecciones tras mostrar opciones nuevas. 0 = sin bloqueo
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Mejoras", meta = (ClampMin = "0.0", Units = "s"))
+	float SelectionInputDelay = 0.25f;
 
 	UFUNCTION(BlueprintPure, Category = "Mega|Mejoras")
 	const TArray<FMegaUpgradeOption>& GetOptions() const { return Options; }
@@ -68,4 +80,7 @@ private:
 	TWeakObjectPtr<UMegaUpgradeComponent> UpgradeComponent;
 	int32 Level = 0;
 	int32 RemainingAfterThis = 0;
+
+	// Momento (FPlatformTime::Seconds, tiempo real) en que se mostraron las opciones actuales
+	double OptionsShownTime = -1000.0;
 };

@@ -236,8 +236,8 @@ bool UMegaWeaponInstance::GetStatValue(EMegaWeaponStat Stat, float& OutValue) co
 		OutValue = BaseDamage;
 		return true;
 	case EMegaWeaponStat::AttackSpeed:
-		// Ataques por segundo
-		OutValue = AttackInterval > 0.f ? 1.f / AttackInterval : 0.f;
+		// Ataques por segundo reales: el tick nunca ataca más a menudo que MinCooldown
+		OutValue = 1.f / FMath::Max(AttackInterval, MinCooldown);
 		return true;
 	case EMegaWeaponStat::Range:
 		OutValue = Range;
