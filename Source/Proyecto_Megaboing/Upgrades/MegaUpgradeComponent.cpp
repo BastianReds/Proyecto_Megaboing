@@ -61,9 +61,10 @@ bool UMegaUpgradeComponent::IsOwnerDead() const
 
 void UMegaUpgradeComponent::HandleOwnerDeath(UMegaHealthComponent* HealthComponent, AActor* Killer)
 {
-	// Un muerto no elige mejoras: se descartan los niveles pendientes y se reanuda el juego
+	// Un muerto no elige mejoras: se descartan los niveles pendientes y se quita el widget.
+	// La entrada, el ratón y la pausa quedan como los deje la lógica de muerte / game over
 	PendingLevels.Reset();
-	CloseScreen();
+	CloseScreen(false);
 }
 
 void UMegaUpgradeComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -119,7 +120,7 @@ bool UMegaUpgradeComponent::CanOfferUpgrade(const UMegaUpgradeData* Upgrade) con
 		// Al menos un modificador tiene que cambiar algo (p. ej. multiplicar un 0 no cuenta)
 		for (const FMegaPlayerStatModifier& Mod : Upgrade->PlayerModifiers)
 		{
-			if (Mod.Modifier.WouldChange(GetPlayerStatValue(Mod.Stat)))
+			if (WouldPlayerModifierChange(Mod.Stat, Mod.Modifier))
 			{
 				return true;
 			}
@@ -147,8 +148,7 @@ bool UMegaUpgradeComponent::CanOfferUpgrade(const UMegaUpgradeData* Upgrade) con
 		}
 		for (const FMegaWeaponStatModifier& Mod : Upgrade->WeaponModifiers)
 		{
-			float Current = 0.f;
-			if (Instance->GetStatValue(Mod.Stat, Current) && Mod.Modifier.WouldChange(Current))
+			if (Instance->WouldModifierChange(Mod.Stat, Mod.Modifier))
 			{
 				return true;
 			}
@@ -302,7 +302,7 @@ bool UMegaUpgradeComponent::ApplyPlayerStatModifier(EMegaPlayerStat Stat, const 
 	UMegaHealthComponent* Health = Owner->FindComponentByClass<UMegaHealthComponent>();
 	UMegaLevelComponent* Level = Owner->FindComponentByClass<UMegaLevelComponent>();
 
-	const float NewValue = Modifier.Apply(GetPlayerStatValue(Stat));
+	const float NewValue = ClampPlayerStatValue(Stat, Modifier.Apply(GetPlayerStatValue(Stat)));
 	switch (Stat)
 	{
 	case EMegaPlayerStat::MaxHealth:
@@ -311,27 +311,44 @@ bool UMegaUpgradeComponent::ApplyPlayerStatModifier(EMegaPlayerStat Stat, const 
 		return true;
 	case EMegaPlayerStat::MoveSpeed:
 		if (!Move) return false;
-		Move->MaxWalkSpeed = FMath::Max(0.f, NewValue);
+		Move->MaxWalkSpeed = NewValue;
 		return true;
 	case EMegaPlayerStat::JumpVelocity:
 		if (!Move) return false;
-		Move->JumpZVelocity = FMath::Max(0.f, NewValue);
+		Move->JumpZVelocity = NewValue;
 		return true;
 	case EMegaPlayerStat::AirControl:
 		if (!Move) return false;
-		Move->AirControl = FMath::Clamp(NewValue, 0.f, 1.f);
+		Move->AirControl = NewValue;
 		return true;
 	case EMegaPlayerStat::MagnetRadius:
 		if (!Level) return false;
-		Level->MagnetRadius = FMath::Max(0.f, NewValue);
+		Level->MagnetRadius = NewValue;
 		return true;
 	case EMegaPlayerStat::XPMultiplier:
 		if (!Level) return false;
-		Level->XPMultiplier = FMath::Max(0.f, NewValue);
+		Level->XPMultiplier = NewValue;
 		return true;
 	default:
 		return false;
 	}
+}
+
+float UMegaUpgradeComponent::ClampPlayerStatValue(EMegaPlayerStat Stat, float Value)
+{
+	switch (Stat)
+	{
+	case EMegaPlayerStat::MaxHealth:	return FMath::Max(1.f, Value); // Igual que SetMaxHealth
+	case EMegaPlayerStat::AirControl:	return FMath::Clamp(Value, 0.f, 1.f);
+	default:							return FMath::Max(0.f, Value);
+	}
+}
+
+bool UMegaUpgradeComponent::WouldPlayerModifierChange(EMegaPlayerStat Stat, const FMegaModifier& Modifier) const
+{
+	// Se compara con el valor que se guardaría de verdad (ya con sus límites)
+	const float Current = GetPlayerStatValue(Stat);
+	return !FMath::IsNearlyEqual(ClampPlayerStatValue(Stat, Modifier.Apply(Current)), Current);
 }
 
 // ---------------------------------------------------------------------------
@@ -353,8 +370,9 @@ void UMegaUpgradeComponent::QueueLevelUp(int32 NewLevel)
 
 	PendingLevels.Add(NewLevel);
 
-	// Si la pantalla ya está abierta, este nivel espera su turno
-	if (!bScreenOpen)
+	// Si la pantalla ya está abierta, o la cola se está procesando ahora mismo (p. ej. aplicar una
+	// mejora dio XP y subió otro nivel), este nivel solo se añade y espera su turno
+	if (!bScreenOpen && !bProcessingQueue)
 	{
 		ShowNextLevelUp();
 	}
@@ -366,6 +384,8 @@ void UMegaUpgradeComponent::ShowNextLevelUp()
 	{
 		PendingLevels.Reset();
 	}
+
+	TGuardValue<bool> ProcessingGuard(bProcessingQueue, true);
 
 	while (PendingLevels.Num() > 0)
 	{
@@ -389,6 +409,9 @@ void UMegaUpgradeComponent::ShowNextLevelUp()
 		// Sin widget (o sin jugador local): elige una al azar para no quedarse en pausa
 		if (!OpenScreen())
 		{
+			// El nivel sale de la cola ANTES de aplicar: si la mejora sube otro nivel, este se añade al final
+			PendingLevels.RemoveAt(0);
+
 			// Prueba las opciones en orden aleatorio hasta que una se aplique de verdad
 			UMegaUpgradeData* Picked = nullptr;
 			while (Options.Num() > 0 && !Picked)
@@ -410,10 +433,6 @@ void UMegaUpgradeComponent::ShowNextLevelUp()
 				GEngine->AddOnScreenDebugMessage(-1, 6.f, FColor::Orange, Message);
 			}
 #endif
-			if (PendingLevels.Num() > 0)
-			{
-				PendingLevels.RemoveAt(0);
-			}
 			continue;
 		}
 
@@ -498,7 +517,7 @@ bool UMegaUpgradeComponent::OpenScreen()
 	return true;
 }
 
-void UMegaUpgradeComponent::CloseScreen()
+void UMegaUpgradeComponent::CloseScreen(bool bRestoreInputAndPause)
 {
 	if (!bScreenOpen)
 	{
@@ -515,6 +534,16 @@ void UMegaUpgradeComponent::CloseScreen()
 	// El controlador guardado al abrir: el personaje puede haberlo perdido (destruido, sin poseer)
 	APlayerController* PC = ScreenController.Get();
 	ScreenController.Reset();
+
+	if (!bRestoreInputAndPause)
+	{
+		// Otro sistema (p. ej. la pantalla de game over) puede haber tomado ya la entrada,
+		// el ratón y la pausa: no se tocan
+		bPausedByUs = false;
+		OnLevelUpScreenClosed.Broadcast();
+		return;
+	}
+
 	if (!PC)
 	{
 		PC = GetOwnerPlayerController();

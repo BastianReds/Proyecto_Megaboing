@@ -138,16 +138,33 @@ bool UMegaProjectileWeaponInstance::GetStatValue(EMegaWeaponStat Stat, float& Ou
 	}
 }
 
-bool UMegaProjectileWeaponInstance::SetStatValue(EMegaWeaponStat Stat, float NewValue)
+bool UMegaProjectileWeaponInstance::ClampStatValue(EMegaWeaponStat Stat, float& InOutValue) const
 {
 	switch (Stat)
 	{
-	case EMegaWeaponStat::Damage:				DamagePerProjectile = FMath::Max(0.f, NewValue); return true;
-	case EMegaWeaponStat::AttackSpeed:			ShotsPerSecond = FMath::Max(0.01f, NewValue); return true;
+	case EMegaWeaponStat::ProjectileCount:		InOutValue = FMath::Max(1.f, InOutValue); return true;
+	case EMegaWeaponStat::ProjectileSpeed:		InOutValue = FMath::Max(1.f, InOutValue); return true;
+	case EMegaWeaponStat::Pierce:				InOutValue = FMath::Max(0.f, InOutValue); return true;
+	case EMegaWeaponStat::ProjectileLifetime:	InOutValue = FMath::Max(0.05f, InOutValue); return true;
+	// Daño y velocidad de ataque: mismos límites que la base
+	default:									return Super::ClampStatValue(Stat, InOutValue);
+	}
+}
+
+bool UMegaProjectileWeaponInstance::SetStatValue(EMegaWeaponStat Stat, float NewValue)
+{
+	if (!UMegaProjectileWeaponInstance::ClampStatValue(Stat, NewValue))
+	{
+		return false;
+	}
+	switch (Stat)
+	{
+	case EMegaWeaponStat::Damage:				DamagePerProjectile = NewValue; return true;
+	case EMegaWeaponStat::AttackSpeed:			ShotsPerSecond = NewValue; return true;
 	case EMegaWeaponStat::ProjectileCount:		ProjectilesPerShot = SetIntStatValue(Stat, NewValue, 1); return true;
-	case EMegaWeaponStat::ProjectileSpeed:		ProjectileSpeed = FMath::Max(1.f, NewValue); return true;
+	case EMegaWeaponStat::ProjectileSpeed:		ProjectileSpeed = NewValue; return true;
 	case EMegaWeaponStat::Pierce:				Pierce = SetIntStatValue(Stat, NewValue, 0); return true;
-	case EMegaWeaponStat::ProjectileLifetime:	ProjectileLifetime = FMath::Max(0.05f, NewValue); return true;
+	case EMegaWeaponStat::ProjectileLifetime:	ProjectileLifetime = NewValue; return true;
 	default:									return Super::SetStatValue(Stat, NewValue);
 	}
 }

@@ -19,6 +19,7 @@ public:
 	virtual void InitializeFromData(UMegaWeaponData* InData) override;
 	virtual bool GetStatValue(EMegaWeaponStat Stat, float& OutValue) const override;
 	virtual bool SetStatValue(EMegaWeaponStat Stat, float NewValue) override;
+	virtual bool ClampStatValue(EMegaWeaponStat Stat, float& InOutValue) const override;
 
 	// Hacia dónde mira el arco ahora mismo (yaw del jugador o la orientación fija del mundo)
 	UFUNCTION(BlueprintPure, Category = "Mega|Arma|Cuerpo a cuerpo")

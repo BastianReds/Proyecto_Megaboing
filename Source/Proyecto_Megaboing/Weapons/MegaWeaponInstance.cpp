@@ -11,8 +11,6 @@ namespace
 {
 	// Límite de ataques en un mismo frame (armas muy rápidas con pocos FPS)
 	constexpr int32 MaxAttacksPerTick = 8;
-	// Cooldown mínimo para que un valor 0 no cuelgue el bucle
-	constexpr float MinCooldown = 0.01f;
 }
 
 void UMegaWeaponInstance::InitializeFromData(UMegaWeaponData* InData)
@@ -208,6 +206,18 @@ float UMegaWeaponInstance::GetStatValueForUI(EMegaWeaponStat Stat) const
 	return Value;
 }
 
+bool UMegaWeaponInstance::WouldModifierChange(EMegaWeaponStat Stat, const FMegaModifier& Modifier) const
+{
+	float Current = 0.f;
+	if (!GetStatValue(Stat, Current))
+	{
+		return false;
+	}
+	// Se compara con el valor que se guardaría de verdad (ya con sus límites)
+	float NewValue = Modifier.Apply(Current);
+	return ClampStatValue(Stat, NewValue) && !FMath::IsNearlyEqual(NewValue, Current);
+}
+
 bool UMegaWeaponInstance::ApplyStatModifier(EMegaWeaponStat Stat, const FMegaModifier& Modifier)
 {
 	float Current = 0.f;
@@ -237,20 +247,34 @@ bool UMegaWeaponInstance::GetStatValue(EMegaWeaponStat Stat, float& OutValue) co
 	}
 }
 
-bool UMegaWeaponInstance::SetStatValue(EMegaWeaponStat Stat, float NewValue)
+bool UMegaWeaponInstance::ClampStatValue(EMegaWeaponStat Stat, float& InOutValue) const
 {
 	switch (Stat)
 	{
 	case EMegaWeaponStat::Damage:
-		BaseDamage = FMath::Max(0.f, NewValue);
+	case EMegaWeaponStat::Range:
+		InOutValue = FMath::Max(0.f, InOutValue);
 		return true;
 	case EMegaWeaponStat::AttackSpeed:
-		AttackInterval = 1.f / FMath::Max(NewValue, 0.01f);
-		return true;
-	case EMegaWeaponStat::Range:
-		Range = FMath::Max(0.f, NewValue);
+		// El tick nunca ataca más a menudo que MinCooldown
+		InOutValue = FMath::Clamp(InOutValue, 0.01f, 1.f / MinCooldown);
 		return true;
 	default:
 		return false;
+	}
+}
+
+bool UMegaWeaponInstance::SetStatValue(EMegaWeaponStat Stat, float NewValue)
+{
+	if (!UMegaWeaponInstance::ClampStatValue(Stat, NewValue))
+	{
+		return false;
+	}
+	switch (Stat)
+	{
+	case EMegaWeaponStat::Damage:		BaseDamage = NewValue; return true;
+	case EMegaWeaponStat::AttackSpeed:	AttackInterval = 1.f / NewValue; return true;
+	case EMegaWeaponStat::Range:		Range = NewValue; return true;
+	default:							return false;
 	}
 }

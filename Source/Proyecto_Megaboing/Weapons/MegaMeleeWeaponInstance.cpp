@@ -280,17 +280,33 @@ bool UMegaMeleeWeaponInstance::GetStatValue(EMegaWeaponStat Stat, float& OutValu
 	}
 }
 
-bool UMegaMeleeWeaponInstance::SetStatValue(EMegaWeaponStat Stat, float NewValue)
+bool UMegaMeleeWeaponInstance::ClampStatValue(EMegaWeaponStat Stat, float& InOutValue) const
 {
 	switch (Stat)
 	{
 	case EMegaWeaponStat::Area:
-		Radius = FMath::Max(1.f, NewValue);
-		// Igual que en InitializeFromData: la búsqueda compartida del componente usa Range
-		Range = Radius;
+		InOutValue = FMath::Max(1.f, InOutValue);
 		return true;
 	case EMegaWeaponStat::Range:
 		return false;
+	default:
+		return Super::ClampStatValue(Stat, InOutValue);
+	}
+}
+
+bool UMegaMeleeWeaponInstance::SetStatValue(EMegaWeaponStat Stat, float NewValue)
+{
+	if (!UMegaMeleeWeaponInstance::ClampStatValue(Stat, NewValue))
+	{
+		return false;
+	}
+	switch (Stat)
+	{
+	case EMegaWeaponStat::Area:
+		Radius = NewValue;
+		// Igual que en InitializeFromData: la búsqueda compartida del componente usa Range
+		Range = Radius;
+		return true;
 	default:
 		return Super::SetStatValue(Stat, NewValue);
 	}

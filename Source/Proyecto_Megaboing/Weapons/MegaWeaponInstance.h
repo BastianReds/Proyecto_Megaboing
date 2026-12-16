@@ -77,6 +77,17 @@ public:
 	// Escribe una estadística (limitándola a valores válidos); false si no la tiene
 	virtual bool SetStatValue(EMegaWeaponStat Stat, float NewValue);
 
+	// Limita InOutValue a lo que la estadística puede valer de verdad (lo que guardaría SetStatValue
+	// y lo que el arma usa al atacar). false si este tipo de arma no tiene la estadística
+	virtual bool ClampStatValue(EMegaWeaponStat Stat, float& InOutValue) const;
+
+	// true si aplicar el modificador cambiaría de verdad la estadística (ya con sus límites)
+	UFUNCTION(BlueprintPure, Category = "Mega|Arma|Mejoras")
+	bool WouldModifierChange(EMegaWeaponStat Stat, const FMegaModifier& Modifier) const;
+
+	// Tiempo mínimo entre ataques: evita que un valor 0 cuelgue el bucle de ataques
+	static constexpr float MinCooldown = 0.01f;
+
 	// ---------- Estadísticas copiadas del asset (las mejoras cambian estas) ----------
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Arma")

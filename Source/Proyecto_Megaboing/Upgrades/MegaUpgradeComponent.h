@@ -88,6 +88,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mega|Mejoras")
 	bool ApplyPlayerStatModifier(EMegaPlayerStat Stat, const FMegaModifier& Modifier);
 
+	// true si aplicar el modificador cambiaría de verdad la estadística (ya con sus límites)
+	UFUNCTION(BlueprintPure, Category = "Mega|Mejoras")
+	bool WouldPlayerModifierChange(EMegaPlayerStat Stat, const FMegaModifier& Modifier) const;
+
+	// Límites de cada estadística del jugador (vida >= 1, control en el aire 0-1, el resto >= 0)
+	static float ClampPlayerStatValue(EMegaPlayerStat Stat, float Value);
+
 	UPROPERTY(BlueprintAssignable, Category = "Mega|Mejoras")
 	FMegaOnLevelUpOptionsShown OnLevelUpOptionsShown;
 
@@ -133,7 +140,7 @@ private:
 	UFUNCTION()
 	void HandleLevelUp(UMegaLevelComponent* LevelComponent, int32 NewLevel);
 
-	// Al morir: vacía la cola y cierra la pantalla
+	// Al morir: vacía la cola y quita el widget sin tocar entrada, ratón ni pausa
 	UFUNCTION()
 	void HandleOwnerDeath(UMegaHealthComponent* HealthComponent, AActor* Killer);
 
@@ -142,7 +149,8 @@ private:
 	// Muestra el siguiente nivel en cola, o cierra la pantalla si no queda ninguno
 	void ShowNextLevelUp();
 	bool OpenScreen();
-	void CloseScreen();
+	// bRestoreInputAndPause = false: solo quita el widget (lo usa la muerte)
+	void CloseScreen(bool bRestoreInputAndPause = true);
 
 	APlayerController* GetOwnerPlayerController() const;
 	UMegaWeaponComponent* GetWeaponComponent() const;
@@ -161,6 +169,8 @@ private:
 	TWeakObjectPtr<APlayerController> ScreenController;
 
 	bool bScreenOpen = false;
+	// true mientras ShowNextLevelUp recorre la cola: los niveles nuevos solo se añaden
+	bool bProcessingQueue = false;
 	bool bPausedByUs = false;
 	bool bSavedShowMouseCursor = false;
 };

@@ -23,6 +23,10 @@ public:
 	virtual int32 EstimateProjectilesInFlight() const override;
 	virtual bool GetStatValue(EMegaWeaponStat Stat, float& OutValue) const override;
 	virtual bool SetStatValue(EMegaWeaponStat Stat, float NewValue) override;
+	virtual bool ClampStatValue(EMegaWeaponStat Stat, float& InOutValue) const override;
+
+	// Intervalo mínimo entre disparos de una ráfaga para que un 0 no cuelgue el bucle
+	static constexpr float MinBurstShotInterval = 0.01f;
 
 	UFUNCTION(BlueprintPure, Category = "Mega|Arma|Ráfaga")
 	bool IsBursting() const { return BurstShotsRemaining > 0; }

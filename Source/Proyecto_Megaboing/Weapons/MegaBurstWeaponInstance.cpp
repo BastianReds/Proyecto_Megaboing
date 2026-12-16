@@ -1,11 +1,6 @@
 #include "MegaBurstWeaponInstance.h"
 #include "MegaBurstWeaponData.h"
 
-namespace
-{
-	// Intervalo mínimo dentro de la ráfaga para que un 0 no cuelgue el bucle
-	constexpr float MinBurstShotInterval = 0.01f;
-}
 
 void UMegaBurstWeaponInstance::InitializeFromData(UMegaWeaponData* InData)
 {
@@ -24,7 +19,8 @@ void UMegaBurstWeaponInstance::InitializeFromData(UMegaWeaponData* InData)
 
 float UMegaBurstWeaponInstance::GetCooldownDuration() const
 {
-	return FMath::Max(0, ShotsPerBurst - 1) * TimeBetweenBurstShots + BurstCooldown;
+	// Con el intervalo que se usa de verdad al disparar (nunca menos que MinBurstShotInterval)
+	return FMath::Max(0, ShotsPerBurst - 1) * FMath::Max(TimeBetweenBurstShots, MinBurstShotInterval) + BurstCooldown;
 }
 
 float UMegaBurstWeaponInstance::GetDamagePerSecond() const
@@ -101,26 +97,45 @@ bool UMegaBurstWeaponInstance::GetStatValue(EMegaWeaponStat Stat, float& OutValu
 	}
 }
 
-bool UMegaBurstWeaponInstance::SetStatValue(EMegaWeaponStat Stat, float NewValue)
+bool UMegaBurstWeaponInstance::ClampStatValue(EMegaWeaponStat Stat, float& InOutValue) const
 {
 	switch (Stat)
 	{
 	case EMegaWeaponStat::AttackSpeed:
 	{
-		// Escala todo el ciclo (separación entre disparos y recarga) por igual:
-		// x1.2 de velocidad = ciclo 1.2 veces más corto, sin que la recarga choque con 0
-		const float NewCycle = 1.f / FMath::Max(NewValue, 0.01f);
+		// El ciclo más corto posible: separación mínima entre disparos y recarga 0 (y nunca menos que MinCooldown)
+		const float MinCycle = FMath::Max(FMath::Max(0, ShotsPerBurst - 1) * MinBurstShotInterval, MinCooldown);
+		InOutValue = FMath::Clamp(InOutValue, 0.01f, 1.f / MinCycle);
+		return true;
+	}
+	case EMegaWeaponStat::ShotsPerBurst:
+		InOutValue = FMath::Max(1.f, InOutValue);
+		return true;
+	default:
+		return Super::ClampStatValue(Stat, InOutValue);
+	}
+}
+
+bool UMegaBurstWeaponInstance::SetStatValue(EMegaWeaponStat Stat, float NewValue)
+{
+	if (!UMegaBurstWeaponInstance::ClampStatValue(Stat, NewValue))
+	{
+		return false;
+	}
+	switch (Stat)
+	{
+	case EMegaWeaponStat::AttackSpeed:
+	{
+		// Escala todo el ciclo por igual (x1.2 de velocidad = ciclo 1.2 veces más corto).
+		// Si la separación entre disparos llega a su mínimo, el resto lo absorbe la recarga
+		const float NewCycle = 1.f / NewValue;
 		const float OldCycle = GetCooldownDuration();
+		const int32 Gaps = FMath::Max(0, ShotsPerBurst - 1);
 		if (OldCycle > 0.f)
 		{
-			const float Scale = NewCycle / OldCycle;
-			TimeBetweenBurstShots *= Scale;
-			BurstCooldown *= Scale;
+			TimeBetweenBurstShots = FMath::Max(TimeBetweenBurstShots * (NewCycle / OldCycle), MinBurstShotInterval);
 		}
-		else
-		{
-			BurstCooldown = NewCycle;
-		}
+		BurstCooldown = FMath::Max(0.f, NewCycle - Gaps * FMath::Max(TimeBetweenBurstShots, MinBurstShotInterval));
 		return true;
 	}
 	case EMegaWeaponStat::ShotsPerBurst:

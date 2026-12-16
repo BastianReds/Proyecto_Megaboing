@@ -35,12 +35,6 @@ struct PROYECTO_MEGABOING_API FMegaModifier
 	{
 		return Operation == EMegaModifierOp::Multiply ? Current * Value : Current + Value;
 	}
-
-	// false si aplicarlo no cambiaría nada (p. ej. Sumar 0, Multiplicar 1 o multiplicar un 0)
-	bool WouldChange(float Current) const
-	{
-		return !FMath::IsNearlyEqual(Apply(Current), Current);
-	}
 };
 
 // Estadísticas del jugador que puede cambiar una mejora
