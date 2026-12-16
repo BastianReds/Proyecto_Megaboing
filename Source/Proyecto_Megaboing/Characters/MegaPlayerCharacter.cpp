@@ -5,6 +5,7 @@
 #include "Combat/MegaHealthComponent.h"
 #include "Weapons/MegaWeaponComponent.h"
 #include "Progression/MegaLevelComponent.h"
+#include "Upgrades/MegaUpgradeComponent.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -33,6 +34,7 @@ AMegaPlayerCharacter::AMegaPlayerCharacter()
 	HealthComponent = CreateDefaultSubobject<UMegaHealthComponent>(TEXT("HealthComponent"));
 	WeaponComponent = CreateDefaultSubobject<UMegaWeaponComponent>(TEXT("WeaponComponent"));
 	LevelComponent = CreateDefaultSubobject<UMegaLevelComponent>(TEXT("LevelComponent"));
+	UpgradeComponent = CreateDefaultSubobject<UMegaUpgradeComponent>(TEXT("UpgradeComponent"));
 
 	// La rotación del personaje la controlamos nosotros en Tick (suavizada hacia el yaw de la cámara)
 	bUseControllerRotationPitch = false;

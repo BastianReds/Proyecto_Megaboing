@@ -19,6 +19,9 @@ public:
 	virtual void InitializeFromData(UMegaWeaponData* InData) override;
 	virtual float GetCooldownDuration() const override;
 	virtual float GetDamagePerSecond() const override;
+	virtual bool GetStatValue(EMegaWeaponStat Stat, float& OutValue) const override;
+	virtual bool SetStatValue(EMegaWeaponStat Stat, float NewValue) override;
+	virtual bool ClampStatValue(EMegaWeaponStat Stat, float& InOutValue) const override;
 
 	// true si ProjectileClass es un Blueprint usable (asignado y no la clase abstracta AMegaProjectile)
 	UFUNCTION(BlueprintPure, Category = "Mega|Arma|Proyectil")

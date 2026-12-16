@@ -95,6 +95,22 @@ float UMegaLevelComponent::AddXP(float Amount, bool bApplyMultiplier)
 	return Gained;
 }
 
+bool UMegaLevelComponent::ForceLevelUp()
+{
+	if (IsMaxLevel())
+	{
+		return false;
+	}
+	// La XP acumulada del nivel se conserva
+	++Level;
+	if (IsMaxLevel())
+	{
+		CurrentXP = 0.f;
+	}
+	OnLevelUp.Broadcast(this, Level);
+	return true;
+}
+
 // ---------------------------------------------------------------------------
 // Comando de consola de prueba: MegaGiveXP <cantidad>
 // ---------------------------------------------------------------------------

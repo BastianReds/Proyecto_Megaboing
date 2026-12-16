@@ -119,3 +119,53 @@ bool UMegaProjectileWeaponInstance::FireProjectiles(const FVector& ShotDirection
 	Component->NotifyWeaponFired(this, Target, Muzzle);
 	return true;
 }
+
+// ---------------------------------------------------------------------------
+// Mejoras
+// ---------------------------------------------------------------------------
+
+bool UMegaProjectileWeaponInstance::GetStatValue(EMegaWeaponStat Stat, float& OutValue) const
+{
+	switch (Stat)
+	{
+	case EMegaWeaponStat::Damage:				OutValue = DamagePerProjectile; return true;
+	// Disparos por segundo reales: el tick nunca ataca más a menudo que MinCooldown
+	case EMegaWeaponStat::AttackSpeed:			OutValue = FMath::Min(ShotsPerSecond, 1.f / MinCooldown); return true;
+	case EMegaWeaponStat::ProjectileCount:		OutValue = GetIntStatValue(Stat, ProjectilesPerShot); return true;
+	case EMegaWeaponStat::ProjectileSpeed:		OutValue = ProjectileSpeed; return true;
+	case EMegaWeaponStat::Pierce:				OutValue = GetIntStatValue(Stat, Pierce); return true;
+	case EMegaWeaponStat::ProjectileLifetime:	OutValue = ProjectileLifetime; return true;
+	default:									return Super::GetStatValue(Stat, OutValue);
+	}
+}
+
+bool UMegaProjectileWeaponInstance::ClampStatValue(EMegaWeaponStat Stat, float& InOutValue) const
+{
+	switch (Stat)
+	{
+	case EMegaWeaponStat::ProjectileCount:		InOutValue = FMath::Max(1.f, InOutValue); return true;
+	case EMegaWeaponStat::ProjectileSpeed:		InOutValue = FMath::Max(1.f, InOutValue); return true;
+	case EMegaWeaponStat::Pierce:				InOutValue = FMath::Max(0.f, InOutValue); return true;
+	case EMegaWeaponStat::ProjectileLifetime:	InOutValue = FMath::Max(0.05f, InOutValue); return true;
+	// Daño y velocidad de ataque: mismos límites que la base
+	default:									return Super::ClampStatValue(Stat, InOutValue);
+	}
+}
+
+bool UMegaProjectileWeaponInstance::SetStatValue(EMegaWeaponStat Stat, float NewValue)
+{
+	if (!UMegaProjectileWeaponInstance::ClampStatValue(Stat, NewValue))
+	{
+		return false;
+	}
+	switch (Stat)
+	{
+	case EMegaWeaponStat::Damage:				DamagePerProjectile = NewValue; return true;
+	case EMegaWeaponStat::AttackSpeed:			ShotsPerSecond = NewValue; return true;
+	case EMegaWeaponStat::ProjectileCount:		ProjectilesPerShot = SetIntStatValue(Stat, NewValue, 1); return true;
+	case EMegaWeaponStat::ProjectileSpeed:		ProjectileSpeed = NewValue; return true;
+	case EMegaWeaponStat::Pierce:				Pierce = SetIntStatValue(Stat, NewValue, 0); return true;
+	case EMegaWeaponStat::ProjectileLifetime:	ProjectileLifetime = NewValue; return true;
+	default:									return Super::SetStatValue(Stat, NewValue);
+	}
+}

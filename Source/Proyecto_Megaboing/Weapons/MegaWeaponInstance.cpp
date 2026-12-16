@@ -11,8 +11,6 @@ namespace
 {
 	// Límite de ataques en un mismo frame (armas muy rápidas con pocos FPS)
 	constexpr int32 MaxAttacksPerTick = 8;
-	// Cooldown mínimo para que un valor 0 no cuelgue el bucle
-	constexpr float MinCooldown = 0.01f;
 }
 
 void UMegaWeaponInstance::InitializeFromData(UMegaWeaponData* InData)
@@ -29,6 +27,20 @@ void UMegaWeaponInstance::InitializeFromData(UMegaWeaponData* InData)
 	AttackInterval = InData->AttackInterval;
 	CooldownRemaining = 0.f;
 	TimeUntilConeSearch = 0.f;
+	IntStatAccumulators.Reset();
+}
+
+float UMegaWeaponInstance::GetIntStatValue(EMegaWeaponStat Stat, int32 IntValue) const
+{
+	const float* Accumulated = IntStatAccumulators.Find(Stat);
+	return (Accumulated && FMath::RoundToInt(*Accumulated) == IntValue) ? *Accumulated : (float)IntValue;
+}
+
+int32 UMegaWeaponInstance::SetIntStatValue(EMegaWeaponStat Stat, float NewValue, int32 MinValue)
+{
+	const float Clamped = FMath::Max((float)MinValue, NewValue);
+	IntStatAccumulators.Add(Stat, Clamped);
+	return FMath::RoundToInt(Clamped);
 }
 
 UMegaWeaponComponent* UMegaWeaponInstance::GetWeaponComponent() const
@@ -175,4 +187,94 @@ void UMegaWeaponInstance::TickWeapon(float DeltaSeconds, AActor* SharedNearestTa
 	}
 	// No acumular ataques atrasados
 	CooldownRemaining = FMath::Max(CooldownRemaining, 0.f);
+}
+
+// ---------------------------------------------------------------------------
+// Mejoras
+// ---------------------------------------------------------------------------
+
+bool UMegaWeaponInstance::SupportsStat(EMegaWeaponStat Stat) const
+{
+	float Unused = 0.f;
+	return GetStatValue(Stat, Unused);
+}
+
+float UMegaWeaponInstance::GetStatValueForUI(EMegaWeaponStat Stat) const
+{
+	float Value = 0.f;
+	GetStatValue(Stat, Value);
+	return Value;
+}
+
+bool UMegaWeaponInstance::WouldModifierChange(EMegaWeaponStat Stat, const FMegaModifier& Modifier) const
+{
+	float Current = 0.f;
+	if (!GetStatValue(Stat, Current))
+	{
+		return false;
+	}
+	// Se compara con el valor que se guardaría de verdad (ya con sus límites)
+	float NewValue = Modifier.Apply(Current);
+	return ClampStatValue(Stat, NewValue) && !FMath::IsNearlyEqual(NewValue, Current);
+}
+
+bool UMegaWeaponInstance::ApplyStatModifier(EMegaWeaponStat Stat, const FMegaModifier& Modifier)
+{
+	float Current = 0.f;
+	if (!GetStatValue(Stat, Current))
+	{
+		return false;
+	}
+	return SetStatValue(Stat, Modifier.Apply(Current));
+}
+
+bool UMegaWeaponInstance::GetStatValue(EMegaWeaponStat Stat, float& OutValue) const
+{
+	switch (Stat)
+	{
+	case EMegaWeaponStat::Damage:
+		OutValue = BaseDamage;
+		return true;
+	case EMegaWeaponStat::AttackSpeed:
+		// Ataques por segundo reales: el tick nunca ataca más a menudo que MinCooldown
+		OutValue = 1.f / FMath::Max(AttackInterval, MinCooldown);
+		return true;
+	case EMegaWeaponStat::Range:
+		OutValue = Range;
+		return true;
+	default:
+		return false;
+	}
+}
+
+bool UMegaWeaponInstance::ClampStatValue(EMegaWeaponStat Stat, float& InOutValue) const
+{
+	switch (Stat)
+	{
+	case EMegaWeaponStat::Damage:
+	case EMegaWeaponStat::Range:
+		InOutValue = FMath::Max(0.f, InOutValue);
+		return true;
+	case EMegaWeaponStat::AttackSpeed:
+		// El tick nunca ataca más a menudo que MinCooldown
+		InOutValue = FMath::Clamp(InOutValue, 0.01f, 1.f / MinCooldown);
+		return true;
+	default:
+		return false;
+	}
+}
+
+bool UMegaWeaponInstance::SetStatValue(EMegaWeaponStat Stat, float NewValue)
+{
+	if (!UMegaWeaponInstance::ClampStatValue(Stat, NewValue))
+	{
+		return false;
+	}
+	switch (Stat)
+	{
+	case EMegaWeaponStat::Damage:		BaseDamage = NewValue; return true;
+	case EMegaWeaponStat::AttackSpeed:	AttackInterval = 1.f / NewValue; return true;
+	case EMegaWeaponStat::Range:		Range = NewValue; return true;
+	default:							return false;
+	}
 }

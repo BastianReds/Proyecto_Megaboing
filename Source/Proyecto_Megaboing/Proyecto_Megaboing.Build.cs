@@ -8,10 +8,11 @@ public class Proyecto_Megaboing : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 	
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput" });
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "UMG" });
 
 		// AssetRegistry: el comando MegaGiveWeapon busca los Data Assets de armas por nombre
-		PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry" });
+		// Slate/SlateCore: dar el foco al widget de subir de nivel
+		PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry", "Slate", "SlateCore" });
 
 		// Permite incluir con rutas desde la raíz del módulo (p. ej. "Combat/MegaHealthComponent.h")
 		PublicIncludePaths.Add(ModuleDirectory);

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
 #include "MegaWeaponData.h"
+#include "Upgrades/MegaUpgradeTypes.h"
 #include "MegaWeaponInstance.generated.h"
 
 class UMegaWeaponComponent;
@@ -56,6 +57,37 @@ public:
 
 	virtual UWorld* GetWorld() const override;
 
+	// ---------- Mejoras ----------
+
+	// true si este tipo de arma tiene esa estadística (p. ej. el cuerpo a cuerpo no tiene Perforación)
+	UFUNCTION(BlueprintPure, Category = "Mega|Arma|Mejoras")
+	bool SupportsStat(EMegaWeaponStat Stat) const;
+
+	// Valor actual de una estadística en esta instancia (0 si no la tiene). Útil para la UI
+	UFUNCTION(BlueprintPure, Category = "Mega|Arma|Mejoras", meta = (DisplayName = "Get Stat Value"))
+	float GetStatValueForUI(EMegaWeaponStat Stat) const;
+
+	// Aplica un modificador a esta instancia (nunca al Data Asset). Devuelve false si no tiene la estadística
+	UFUNCTION(BlueprintCallable, Category = "Mega|Arma|Mejoras")
+	bool ApplyStatModifier(EMegaWeaponStat Stat, const FMegaModifier& Modifier);
+
+	// Lee una estadística; false si este tipo de arma no la tiene. Las clases hijas añaden las suyas
+	virtual bool GetStatValue(EMegaWeaponStat Stat, float& OutValue) const;
+
+	// Escribe una estadística (limitándola a valores válidos); false si no la tiene
+	virtual bool SetStatValue(EMegaWeaponStat Stat, float NewValue);
+
+	// Limita InOutValue a lo que la estadística puede valer de verdad (lo que guardaría SetStatValue
+	// y lo que el arma usa al atacar). false si este tipo de arma no tiene la estadística
+	virtual bool ClampStatValue(EMegaWeaponStat Stat, float& InOutValue) const;
+
+	// true si aplicar el modificador cambiaría de verdad la estadística (ya con sus límites)
+	UFUNCTION(BlueprintPure, Category = "Mega|Arma|Mejoras")
+	bool WouldModifierChange(EMegaWeaponStat Stat, const FMegaModifier& Modifier) const;
+
+	// Tiempo mínimo entre ataques: evita que un valor 0 cuelgue el bucle de ataques
+	static constexpr float MinCooldown = 0.01f;
+
 	// ---------- Estadísticas copiadas del asset (las mejoras cambian estas) ----------
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Arma")
@@ -89,7 +121,17 @@ protected:
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Mega|Arma")
 	float CooldownRemaining = 0.f;
 
+	/**
+	 * Estadísticas enteras (proyectiles, perforación...): las mejoras trabajan sobre un valor decimal
+	 * acumulado y el entero es su redondeo. Así 1 x1.2 x1.2 x1.2 llega a 2 en vez de quedarse en 1.
+	 * Si alguien cambió el entero por otra vía (Blueprint), se toma el entero como nuevo punto de partida.
+	 */
+	float GetIntStatValue(EMegaWeaponStat Stat, int32 IntValue) const;
+	int32 SetIntStatValue(EMegaWeaponStat Stat, float NewValue, int32 MinValue);
+
 private:
+	TMap<EMegaWeaponStat, float> IntStatAccumulators;
+
 	// Espera antes de volver a buscar en el cono si la última búsqueda no encontró a nadie
 	float TimeUntilConeSearch = 0.f;
 };
