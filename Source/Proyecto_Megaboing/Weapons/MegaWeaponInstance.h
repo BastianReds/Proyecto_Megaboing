@@ -110,7 +110,17 @@ protected:
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Mega|Arma")
 	float CooldownRemaining = 0.f;
 
+	/**
+	 * Estadísticas enteras (proyectiles, perforación...): las mejoras trabajan sobre un valor decimal
+	 * acumulado y el entero es su redondeo. Así 1 x1.2 x1.2 x1.2 llega a 2 en vez de quedarse en 1.
+	 * Si alguien cambió el entero por otra vía (Blueprint), se toma el entero como nuevo punto de partida.
+	 */
+	float GetIntStatValue(EMegaWeaponStat Stat, int32 IntValue) const;
+	int32 SetIntStatValue(EMegaWeaponStat Stat, float NewValue, int32 MinValue);
+
 private:
+	TMap<EMegaWeaponStat, float> IntStatAccumulators;
+
 	// Espera antes de volver a buscar en el cono si la última búsqueda no encontró a nadie
 	float TimeUntilConeSearch = 0.f;
 };

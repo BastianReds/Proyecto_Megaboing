@@ -87,11 +87,14 @@ bool UMegaBurstWeaponInstance::GetStatValue(EMegaWeaponStat Stat, float& OutValu
 	switch (Stat)
 	{
 	case EMegaWeaponStat::AttackSpeed:
-		// Ráfagas por segundo: la ráfaga no usa ShotsPerSecond, su cadencia la marca la recarga
-		OutValue = BurstCooldown > 0.f ? 1.f / BurstCooldown : 0.f;
+	{
+		// Ráfagas por segundo sobre el ciclo completo (disparos de la ráfaga + recarga)
+		const float Cycle = GetCooldownDuration();
+		OutValue = Cycle > 0.f ? 1.f / Cycle : 0.f;
 		return true;
+	}
 	case EMegaWeaponStat::ShotsPerBurst:
-		OutValue = (float)ShotsPerBurst;
+		OutValue = GetIntStatValue(Stat, ShotsPerBurst);
 		return true;
 	default:
 		return Super::GetStatValue(Stat, OutValue);
@@ -103,10 +106,25 @@ bool UMegaBurstWeaponInstance::SetStatValue(EMegaWeaponStat Stat, float NewValue
 	switch (Stat)
 	{
 	case EMegaWeaponStat::AttackSpeed:
-		BurstCooldown = 1.f / FMath::Max(NewValue, 0.01f);
+	{
+		// Escala todo el ciclo (separación entre disparos y recarga) por igual:
+		// x1.2 de velocidad = ciclo 1.2 veces más corto, sin que la recarga choque con 0
+		const float NewCycle = 1.f / FMath::Max(NewValue, 0.01f);
+		const float OldCycle = GetCooldownDuration();
+		if (OldCycle > 0.f)
+		{
+			const float Scale = NewCycle / OldCycle;
+			TimeBetweenBurstShots *= Scale;
+			BurstCooldown *= Scale;
+		}
+		else
+		{
+			BurstCooldown = NewCycle;
+		}
 		return true;
+	}
 	case EMegaWeaponStat::ShotsPerBurst:
-		ShotsPerBurst = FMath::Max(1, FMath::RoundToInt(NewValue));
+		ShotsPerBurst = SetIntStatValue(Stat, NewValue, 1);
 		return true;
 	default:
 		return Super::SetStatValue(Stat, NewValue);

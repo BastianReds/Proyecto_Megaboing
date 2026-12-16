@@ -130,9 +130,9 @@ bool UMegaProjectileWeaponInstance::GetStatValue(EMegaWeaponStat Stat, float& Ou
 	{
 	case EMegaWeaponStat::Damage:				OutValue = DamagePerProjectile; return true;
 	case EMegaWeaponStat::AttackSpeed:			OutValue = ShotsPerSecond; return true;
-	case EMegaWeaponStat::ProjectileCount:		OutValue = (float)ProjectilesPerShot; return true;
+	case EMegaWeaponStat::ProjectileCount:		OutValue = GetIntStatValue(Stat, ProjectilesPerShot); return true;
 	case EMegaWeaponStat::ProjectileSpeed:		OutValue = ProjectileSpeed; return true;
-	case EMegaWeaponStat::Pierce:				OutValue = (float)Pierce; return true;
+	case EMegaWeaponStat::Pierce:				OutValue = GetIntStatValue(Stat, Pierce); return true;
 	case EMegaWeaponStat::ProjectileLifetime:	OutValue = ProjectileLifetime; return true;
 	default:									return Super::GetStatValue(Stat, OutValue);
 	}
@@ -144,9 +144,9 @@ bool UMegaProjectileWeaponInstance::SetStatValue(EMegaWeaponStat Stat, float New
 	{
 	case EMegaWeaponStat::Damage:				DamagePerProjectile = FMath::Max(0.f, NewValue); return true;
 	case EMegaWeaponStat::AttackSpeed:			ShotsPerSecond = FMath::Max(0.01f, NewValue); return true;
-	case EMegaWeaponStat::ProjectileCount:		ProjectilesPerShot = FMath::Max(1, FMath::RoundToInt(NewValue)); return true;
+	case EMegaWeaponStat::ProjectileCount:		ProjectilesPerShot = SetIntStatValue(Stat, NewValue, 1); return true;
 	case EMegaWeaponStat::ProjectileSpeed:		ProjectileSpeed = FMath::Max(1.f, NewValue); return true;
-	case EMegaWeaponStat::Pierce:				Pierce = FMath::Max(0, FMath::RoundToInt(NewValue)); return true;
+	case EMegaWeaponStat::Pierce:				Pierce = SetIntStatValue(Stat, NewValue, 0); return true;
 	case EMegaWeaponStat::ProjectileLifetime:	ProjectileLifetime = FMath::Max(0.05f, NewValue); return true;
 	default:									return Super::SetStatValue(Stat, NewValue);
 	}

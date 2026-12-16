@@ -41,11 +41,29 @@ void UMegaUpgradeComponent::BeginPlay()
 			*GetNameSafe(GetOwner()));
 	}
 
+	if (UMegaHealthComponent* Health = GetOwner()->FindComponentByClass<UMegaHealthComponent>())
+	{
+		Health->OnDeath.AddDynamic(this, &UMegaUpgradeComponent::HandleOwnerDeath);
+	}
+
 	if (AvailableUpgrades.Num() == 0)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("%s: 'Available Upgrades' está vacío; al subir de nivel no habrá mejoras."),
 			*GetNameSafe(GetOwner()));
 	}
+}
+
+bool UMegaUpgradeComponent::IsOwnerDead() const
+{
+	const UMegaHealthComponent* Health = GetOwner() ? GetOwner()->FindComponentByClass<UMegaHealthComponent>() : nullptr;
+	return Health && Health->IsDead();
+}
+
+void UMegaUpgradeComponent::HandleOwnerDeath(UMegaHealthComponent* HealthComponent, AActor* Killer)
+{
+	// Un muerto no elige mejoras: se descartan los niveles pendientes y se reanuda el juego
+	PendingLevels.Reset();
+	CloseScreen();
 }
 
 void UMegaUpgradeComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -98,15 +116,30 @@ bool UMegaUpgradeComponent::CanOfferUpgrade(const UMegaUpgradeData* Upgrade) con
 	switch (Upgrade->Type)
 	{
 	case EMegaUpgradeType::PlayerStat:
-		return Upgrade->PlayerModifiers.Num() > 0;
+		// Al menos un modificador tiene que cambiar algo (p. ej. multiplicar un 0 no cuenta)
+		for (const FMegaPlayerStatModifier& Mod : Upgrade->PlayerModifiers)
+		{
+			if (Mod.Modifier.WouldChange(GetPlayerStatValue(Mod.Stat)))
+			{
+				return true;
+			}
+		}
+		return false;
 
 	case EMegaUpgradeType::NewWeapon:
-		// Solo si aún no la tiene
-		return Upgrade->WeaponToGive && Weapons && !Weapons->FindWeapon(Upgrade->WeaponToGive);
+	{
+		// Solo si aún no la tiene y el arma se puede equipar (tipo de instancia válido)
+		if (!Upgrade->WeaponToGive || !Weapons || Weapons->FindWeapon(Upgrade->WeaponToGive))
+		{
+			return false;
+		}
+		const TSubclassOf<UMegaWeaponInstance> InstanceClass = Upgrade->WeaponToGive->GetInstanceClass();
+		return InstanceClass && !InstanceClass->HasAnyClassFlags(CLASS_Abstract);
+	}
 
 	case EMegaUpgradeType::WeaponUpgrade:
 	{
-		// Solo si el arma está equipada y tiene al menos una de las estadísticas que cambia
+		// Solo si el arma está equipada y al menos un modificador cambia una estadística que tiene
 		const UMegaWeaponInstance* Instance = (Upgrade->TargetWeapon && Weapons) ? Weapons->FindWeapon(Upgrade->TargetWeapon) : nullptr;
 		if (!Instance)
 		{
@@ -114,7 +147,8 @@ bool UMegaUpgradeComponent::CanOfferUpgrade(const UMegaUpgradeData* Upgrade) con
 		}
 		for (const FMegaWeaponStatModifier& Mod : Upgrade->WeaponModifiers)
 		{
-			if (Instance->SupportsStat(Mod.Stat))
+			float Current = 0.f;
+			if (Instance->GetStatValue(Mod.Stat, Current) && Mod.Modifier.WouldChange(Current))
 			{
 				return true;
 			}
@@ -311,6 +345,12 @@ void UMegaUpgradeComponent::HandleLevelUp(UMegaLevelComponent* LevelComponent, i
 
 void UMegaUpgradeComponent::QueueLevelUp(int32 NewLevel)
 {
+	// El imán puede seguir dando XP al cadáver: muerto no hay pantalla de mejoras
+	if (IsOwnerDead())
+	{
+		return;
+	}
+
 	PendingLevels.Add(NewLevel);
 
 	// Si la pantalla ya está abierta, este nivel espera su turno
@@ -322,6 +362,11 @@ void UMegaUpgradeComponent::QueueLevelUp(int32 NewLevel)
 
 void UMegaUpgradeComponent::ShowNextLevelUp()
 {
+	if (IsOwnerDead())
+	{
+		PendingLevels.Reset();
+	}
+
 	while (PendingLevels.Num() > 0)
 	{
 		const int32 Level = PendingLevels[0];
@@ -344,7 +389,17 @@ void UMegaUpgradeComponent::ShowNextLevelUp()
 		// Sin widget (o sin jugador local): elige una al azar para no quedarse en pausa
 		if (!OpenScreen())
 		{
-			UMegaUpgradeData* Picked = Options[FMath::RandRange(0, Options.Num() - 1)].Upgrade;
+			// Prueba las opciones en orden aleatorio hasta que una se aplique de verdad
+			UMegaUpgradeData* Picked = nullptr;
+			while (Options.Num() > 0 && !Picked)
+			{
+				const int32 Index = FMath::RandRange(0, Options.Num() - 1);
+				if (ApplyUpgrade(Options[Index].Upgrade))
+				{
+					Picked = Options[Index].Upgrade;
+				}
+				Options.RemoveAtSwap(Index);
+			}
 			const FString Message = FString::Printf(
 				TEXT("Mejoras: asigna 'Level Up Widget Class' en el componente de mejoras del jugador. Elegida al azar: %s"),
 				*GetNameSafe(Picked));
@@ -355,8 +410,10 @@ void UMegaUpgradeComponent::ShowNextLevelUp()
 				GEngine->AddOnScreenDebugMessage(-1, 6.f, FColor::Orange, Message);
 			}
 #endif
-			PendingLevels.RemoveAt(0);
-			ApplyUpgrade(Picked);
+			if (PendingLevels.Num() > 0)
+			{
+				PendingLevels.RemoveAt(0);
+			}
 			continue;
 		}
 
@@ -378,12 +435,19 @@ bool UMegaUpgradeComponent::SelectOption(int32 OptionIndex)
 
 	UMegaUpgradeData* Upgrade = CurrentOptions[OptionIndex].Upgrade;
 	CurrentOptions.Reset();
+
+	if (!ApplyUpgrade(Upgrade))
+	{
+		// No se pudo aplicar: el nivel NO se gasta, se vuelven a sortear opciones para él
+		UE_LOG(LogTemp, Warning, TEXT("Mejoras: no se pudo aplicar %s; se vuelven a sortear las opciones."), *GetNameSafe(Upgrade));
+		ShowNextLevelUp();
+		return false;
+	}
+
 	if (PendingLevels.Num() > 0)
 	{
 		PendingLevels.RemoveAt(0);
 	}
-
-	ApplyUpgrade(Upgrade);
 
 	// Siguiente nivel en cola (con opciones nuevas) o cerrar y reanudar
 	ShowNextLevelUp();
@@ -429,6 +493,7 @@ bool UMegaUpgradeComponent::OpenScreen()
 	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 	PC->SetInputMode(InputMode);
 
+	ScreenController = PC;
 	bScreenOpen = true;
 	return true;
 }
@@ -447,7 +512,14 @@ void UMegaUpgradeComponent::CloseScreen()
 		LevelUpWidget->RemoveFromParent();
 	}
 
-	if (APlayerController* PC = GetOwnerPlayerController())
+	// El controlador guardado al abrir: el personaje puede haberlo perdido (destruido, sin poseer)
+	APlayerController* PC = ScreenController.Get();
+	ScreenController.Reset();
+	if (!PC)
+	{
+		PC = GetOwnerPlayerController();
+	}
+	if (PC)
 	{
 		PC->bShowMouseCursor = bSavedShowMouseCursor;
 		PC->SetInputMode(FInputModeGameOnly());

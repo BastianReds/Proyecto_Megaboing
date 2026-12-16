@@ -29,6 +29,20 @@ void UMegaWeaponInstance::InitializeFromData(UMegaWeaponData* InData)
 	AttackInterval = InData->AttackInterval;
 	CooldownRemaining = 0.f;
 	TimeUntilConeSearch = 0.f;
+	IntStatAccumulators.Reset();
+}
+
+float UMegaWeaponInstance::GetIntStatValue(EMegaWeaponStat Stat, int32 IntValue) const
+{
+	const float* Accumulated = IntStatAccumulators.Find(Stat);
+	return (Accumulated && FMath::RoundToInt(*Accumulated) == IntValue) ? *Accumulated : (float)IntValue;
+}
+
+int32 UMegaWeaponInstance::SetIntStatValue(EMegaWeaponStat Stat, float NewValue, int32 MinValue)
+{
+	const float Clamped = FMath::Max((float)MinValue, NewValue);
+	IntStatAccumulators.Add(Stat, Clamped);
+	return FMath::RoundToInt(Clamped);
 }
 
 UMegaWeaponComponent* UMegaWeaponInstance::GetWeaponComponent() const

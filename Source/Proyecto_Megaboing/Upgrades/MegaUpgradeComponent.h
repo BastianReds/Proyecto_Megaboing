@@ -6,6 +6,7 @@
 #include "MegaUpgradeComponent.generated.h"
 
 class APlayerController;
+class UMegaHealthComponent;
 class UMegaLevelComponent;
 class UMegaLevelUpWidget;
 class UMegaUpgradeData;
@@ -132,6 +133,12 @@ private:
 	UFUNCTION()
 	void HandleLevelUp(UMegaLevelComponent* LevelComponent, int32 NewLevel);
 
+	// Al morir: vacía la cola y cierra la pantalla
+	UFUNCTION()
+	void HandleOwnerDeath(UMegaHealthComponent* HealthComponent, AActor* Killer);
+
+	bool IsOwnerDead() const;
+
 	// Muestra el siguiente nivel en cola, o cierra la pantalla si no queda ninguno
 	void ShowNextLevelUp();
 	bool OpenScreen();
@@ -148,6 +155,10 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UMegaLevelUpWidget> LevelUpWidget;
+
+	// Controlador al que se le cambió la entrada al abrir: al cerrar se restaura en él
+	// aunque el personaje ya no lo tenga (destruido o sin poseer)
+	TWeakObjectPtr<APlayerController> ScreenController;
 
 	bool bScreenOpen = false;
 	bool bPausedByUs = false;
