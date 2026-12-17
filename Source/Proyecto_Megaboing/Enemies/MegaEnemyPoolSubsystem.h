@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/StreamableManager.h"
 #include "Stats/Stats.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "MegaEnemyPoolSubsystem.generated.h"
@@ -11,7 +12,7 @@ class UMegaEnemyData;
 // Grupo de estadísticas para depurar: escribe "stat MegaWaves" en la consola
 DECLARE_STATS_GROUP(TEXT("MegaWaves"), STATGROUP_MegaWaves, STATCAT_Advanced);
 
-// Enemigos apagados de una clase, listos para reutilizar
+// Enemigos apagados de un tipo, listos para reutilizar
 USTRUCT()
 struct FMegaEnemyPoolList
 {
@@ -22,9 +23,11 @@ struct FMegaEnemyPoolList
 };
 
 /**
- * Pool de enemigos por clase: los enemigos no se destruyen al morir, se apagan
- * (sin tick, sin colisión, ocultos) y se reutilizan. Crea actores nuevos solo
- * cuando no queda ninguno libre de esa clase.
+ * Pool de enemigos, UNO POR TIPO (por UMegaEnemyData): los enemigos no se destruyen al
+ * morir, se apagan (sin tick, sin colisión, ocultos) y se reutilizan con el mismo tipo.
+ * Así la malla, los materiales y el Anim BP se asignan una sola vez, al crear el actor.
+ * También precarga de forma asíncrona el arte de los tipos (referencias blandas) y lo
+ * mantiene en memoria mientras dure el mundo.
  */
 UCLASS()
 class PROYECTO_MEGABOING_API UMegaEnemyPoolSubsystem : public UWorldSubsystem
@@ -34,14 +37,25 @@ class PROYECTO_MEGABOING_API UMegaEnemyPoolSubsystem : public UWorldSubsystem
 public:
 	virtual void Deinitialize() override;
 
-	/**
-	 * Saca un enemigo del pool (o crea uno), lo coloca y lo reinicia.
-	 * NewEnemyData vacío = el EnemyData que tenga el Blueprint.
-	 */
-	AMegaEnemy* AcquireEnemy(TSubclassOf<AMegaEnemy> EnemyClass, const FVector& Location, const FRotator& Rotation,
-		UMegaEnemyData* NewEnemyData, float HealthMultiplier, float DamageMultiplier);
+	// ---------- Carga ----------
 
-	// Lo apaga y lo guarda para reutilizarlo (sin evento de muerte)
+	/**
+	 * Carga de forma asíncrona el arte de esos tipos y llama a OnLoaded al terminar
+	 * (si ya estaba todo cargado puede llamarlo en el acto). Devuelve true si ya terminó.
+	 */
+	bool PreloadEnemyTypes(const TArray<UMegaEnemyData*>& Types, FStreamableDelegate OnLoaded);
+
+	// true si el arte de ese tipo ya está en memoria (se puede crear sin tirones)
+	UFUNCTION(BlueprintPure, Category = "Mega|Oleadas")
+	bool IsTypeReady(const UMegaEnemyData* Type) const;
+
+	// ---------- Pool ----------
+
+	// Saca un enemigo de ese tipo del pool (o crea uno), lo coloca y lo reinicia
+	AMegaEnemy* AcquireEnemy(UMegaEnemyData* Type, const FVector& Location, const FRotator& Rotation,
+		float HealthMultiplier, float DamageMultiplier);
+
+	// Lo apaga y lo guarda en el pool de su tipo (sin evento de muerte). Sin tipo, se destruye
 	UFUNCTION(BlueprintCallable, Category = "Mega|Oleadas")
 	void ReleaseEnemy(AMegaEnemy* Enemy);
 
@@ -49,9 +63,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mega|Oleadas")
 	void ReleaseAllEnemies();
 
-	// Crea de antemano enemigos hasta tener al menos Count libres de esa clase (evita tirones al aparecer)
+	// Crea de antemano enemigos hasta tener al menos Count libres de ese tipo (evita tirones al aparecer)
 	UFUNCTION(BlueprintCallable, Category = "Mega|Oleadas")
-	void Prewarm(TSubclassOf<AMegaEnemy> EnemyClass, int32 Count);
+	void Prewarm(UMegaEnemyData* Type, int32 Count);
+
+	// Como Prewarm, pero crea como mucho MaxToCreate en esta llamada. Devuelve true si ya hay Count libres
+	bool PrewarmSome(UMegaEnemyData* Type, int32 Count, int32 MaxToCreate, int32& OutCreated);
 
 	/**
 	 * Enemigo vivo del pool más lejano a Origin, solo si está a más de MinDistance (cm).
@@ -79,16 +96,20 @@ protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
 private:
-	AMegaEnemy* SpawnPooledEnemy(UClass* EnemyClass);
+	AMegaEnemy* SpawnPooledEnemy(UMegaEnemyData* Type);
 	void RemoveInvalidActive();
 	void UpdateStats();
 
+	// Un pool por tipo de enemigo
 	UPROPERTY()
-	TMap<TObjectPtr<UClass>, FMegaEnemyPoolList> Pools;
+	TMap<TObjectPtr<UMegaEnemyData>, FMegaEnemyPoolList> Pools;
 
 	// Enemigos del pool que están en escena
 	UPROPERTY()
 	TArray<TObjectPtr<AMegaEnemy>> ActiveEnemies;
+
+	// Mantienen cargado el arte precargado mientras dure el mundo
+	TArray<TSharedPtr<FStreamableHandle>> LoadHandles;
 
 	int32 NumPooled = 0;
 	int32 NumSpawned = 0;

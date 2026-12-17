@@ -4,7 +4,7 @@
 #include "Engine/DataAsset.h"
 #include "MegaWaveData.generated.h"
 
-class AMegaEnemy;
+
 class UCurveFloat;
 class UMegaEnemyData;
 
@@ -14,13 +14,9 @@ struct FMegaWaveEnemyEntry
 {
 	GENERATED_BODY()
 
-	// Blueprint del enemigo (hijo de AMegaEnemy, con su malla y animaciones)
+	// Tipo de enemigo (estadísticas, arte, tamaño y clase de actor). Cada tipo tiene su propio pool
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Oleada")
-	TSubclassOf<AMegaEnemy> EnemyClass;
-
-	// Valores del enemigo. Vacío = el EnemyData que tenga asignado el Blueprint
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Oleada")
-	TObjectPtr<UMegaEnemyData> EnemyDataOverride;
+	TObjectPtr<UMegaEnemyData> EnemyData;
 
 	// Peso de aparición: con pesos 3 y 1, el primero sale 3 veces más que el segundo
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Oleada", meta = (ClampMin = "0.0"))
@@ -91,4 +87,7 @@ public:
 
 	// Elige un tipo de enemigo al azar según los pesos, entre los disponibles en ese momento. nullptr si ninguno
 	const FMegaWaveEnemyEntry* PickEnemy(float TimeSeconds) const;
+
+	// Tipos de enemigo distintos que usa esta configuración (para precargarlos)
+	void GetEnemyTypes(TArray<UMegaEnemyData*>& OutTypes) const;
 };

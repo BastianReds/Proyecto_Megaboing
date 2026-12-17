@@ -1,7 +1,15 @@
 #include "MegaEnemyPoolSubsystem.h"
 #include "MegaEnemy.h"
+#include "MegaEnemyData.h"
 
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/AssetManager.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "Kismet/GameplayStatics.h"
+#include "UObject/StrongObjectPtr.h"
 
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Enemigos vivos"), STAT_MegaEnemiesLiving, STATGROUP_MegaWaves);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Enemigos en escena (vivos + muriendo)"), STAT_MegaEnemiesActive, STATGROUP_MegaWaves);
@@ -20,6 +28,14 @@ void UMegaEnemyPoolSubsystem::Deinitialize()
 {
 	Pools.Reset();
 	ActiveEnemies.Reset();
+	for (const TSharedPtr<FStreamableHandle>& Handle : LoadHandles)
+	{
+		if (Handle.IsValid())
+		{
+			Handle->CancelHandle();
+		}
+	}
+	LoadHandles.Reset();
 	NumPooled = 0;
 	NumSpawned = 0;
 	UpdateStats();
@@ -27,40 +43,102 @@ void UMegaEnemyPoolSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-AMegaEnemy* UMegaEnemyPoolSubsystem::SpawnPooledEnemy(UClass* EnemyClass)
+// ---------------------------------------------------------------------------
+// Carga asíncrona
+// ---------------------------------------------------------------------------
+
+bool UMegaEnemyPoolSubsystem::PreloadEnemyTypes(const TArray<UMegaEnemyData*>& Types, FStreamableDelegate OnLoaded)
+{
+	TArray<FSoftObjectPath> ToLoad;
+	for (const UMegaEnemyData* Type : Types)
+	{
+		if (!Type)
+		{
+			continue;
+		}
+		TArray<FSoftObjectPath> Paths;
+		Type->GetSoftAssetPaths(Paths);
+		for (const FSoftObjectPath& Path : Paths)
+		{
+			// Lo que ya está en memoria igualmente se pide: el handle lo mantiene cargado
+			ToLoad.AddUnique(Path);
+		}
+	}
+
+	if (ToLoad.Num() == 0)
+	{
+		OnLoaded.ExecuteIfBound();
+		return true;
+	}
+
+	TSharedPtr<FStreamableHandle> Handle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+		ToLoad, OnLoaded, FStreamableManager::AsyncLoadHighPriority);
+	if (!Handle.IsValid())
+	{
+		// No se pudo pedir la carga (rutas inválidas): se sigue igualmente; el enemigo usará lo del Blueprint
+		OnLoaded.ExecuteIfBound();
+		return true;
+	}
+
+	LoadHandles.Add(Handle);
+	return Handle->HasLoadCompleted();
+}
+
+bool UMegaEnemyPoolSubsystem::IsTypeReady(const UMegaEnemyData* Type) const
+{
+	return Type && Type->AreAssetsLoaded();
+}
+
+// ---------------------------------------------------------------------------
+// Pool
+// ---------------------------------------------------------------------------
+
+AMegaEnemy* UMegaEnemyPoolSubsystem::SpawnPooledEnemy(UMegaEnemyData* Type)
 {
 	UWorld* World = GetWorld();
-	if (!World || !EnemyClass || EnemyClass->HasAnyClassFlags(CLASS_Abstract))
+	if (!World || !Type)
 	{
 		return nullptr;
 	}
 
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	AMegaEnemy* Enemy = World->SpawnActor<AMegaEnemy>(EnemyClass, PoolStorageLocation, FRotator::ZeroRotator, SpawnParams);
-	if (Enemy)
+	UClass* EnemyClass = Type->GetEnemyClassToSpawn();
+	if (!EnemyClass || EnemyClass->HasAnyClassFlags(CLASS_Abstract))
 	{
-		Enemy->MarkAsPooled();
-		Enemy->DeactivateToPool();
-		++NumSpawned;
-#if WITH_EDITOR
-		// Agrupados en una carpeta del Outliner para que no ensucien la lista de actores
-		Enemy->SetFolderPath(TEXT("Pool/Enemies"));
-#endif
+		UE_LOG(LogTemp, Warning, TEXT("%s: EnemyClass no se puede crear (¿abstracta?)."), *Type->GetName());
+		return nullptr;
 	}
+
+	// Spawn diferido: el tipo se fija antes de BeginPlay, que es donde se asigna el arte (una sola vez)
+	const FTransform SpawnTransform(FRotator::ZeroRotator, PoolStorageLocation);
+	AMegaEnemy* Enemy = World->SpawnActorDeferred<AMegaEnemy>(EnemyClass, SpawnTransform, nullptr, nullptr,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!Enemy)
+	{
+		return nullptr;
+	}
+
+	Enemy->SetEnemyDataBeforeSpawn(Type);
+	Enemy->MarkAsPooled();
+	Enemy->FinishSpawning(SpawnTransform);
+	Enemy->DeactivateToPool();
+	++NumSpawned;
+#if WITH_EDITOR
+	// Agrupados por tipo en el Outliner para que no ensucien la lista de actores
+	Enemy->SetFolderPath(*FString::Printf(TEXT("Pool/Enemies/%s"), *Type->GetName()));
+#endif
 	return Enemy;
 }
 
-AMegaEnemy* UMegaEnemyPoolSubsystem::AcquireEnemy(TSubclassOf<AMegaEnemy> EnemyClass, const FVector& Location,
-	const FRotator& Rotation, UMegaEnemyData* NewEnemyData, float HealthMultiplier, float DamageMultiplier)
+AMegaEnemy* UMegaEnemyPoolSubsystem::AcquireEnemy(UMegaEnemyData* Type, const FVector& Location,
+	const FRotator& Rotation, float HealthMultiplier, float DamageMultiplier)
 {
-	if (!EnemyClass)
+	if (!Type)
 	{
 		return nullptr;
 	}
 
 	AMegaEnemy* Enemy = nullptr;
-	if (FMegaEnemyPoolList* List = Pools.Find(EnemyClass.Get()))
+	if (FMegaEnemyPoolList* List = Pools.Find(Type))
 	{
 		while (!Enemy && List->Free.Num() > 0)
 		{
@@ -75,21 +153,14 @@ AMegaEnemy* UMegaEnemyPoolSubsystem::AcquireEnemy(TSubclassOf<AMegaEnemy> EnemyC
 
 	if (!Enemy)
 	{
-		Enemy = SpawnPooledEnemy(EnemyClass.Get());
+		Enemy = SpawnPooledEnemy(Type);
 	}
 	if (!Enemy)
 	{
 		return nullptr;
 	}
 
-	// Sin Data Asset propio de la oleada: el del Blueprint de esa clase
-	UMegaEnemyData* DataToUse = NewEnemyData;
-	if (!DataToUse)
-	{
-		DataToUse = EnemyClass->GetDefaultObject<AMegaEnemy>()->GetEnemyData();
-	}
-
-	Enemy->ActivateFromPool(Location, Rotation, DataToUse, HealthMultiplier, DamageMultiplier);
+	Enemy->ActivateFromPool(Location, Rotation, HealthMultiplier, DamageMultiplier);
 	ActiveEnemies.Add(Enemy);
 	UpdateStats();
 	return Enemy;
@@ -102,13 +173,21 @@ void UMegaEnemyPoolSubsystem::ReleaseEnemy(AMegaEnemy* Enemy)
 		return;
 	}
 
-	Enemy->DeactivateToPool();
 	ActiveEnemies.RemoveSwap(Enemy, EAllowShrinking::No);
 
-	// También vale para un enemigo colocado a mano: desde ahora lo gestiona el pool
+	UMegaEnemyData* Type = Enemy->GetEnemyData();
+	if (!Type)
+	{
+		// Sin tipo no se puede reutilizar
+		Enemy->Destroy();
+		UpdateStats();
+		return;
+	}
+
+	Enemy->DeactivateToPool();
+	// También vale para un enemigo colocado a mano: desde ahora lo gestiona el pool de su tipo
 	Enemy->MarkAsPooled();
-	FMegaEnemyPoolList& List = Pools.FindOrAdd(Enemy->GetClass());
-	List.Free.Add(Enemy);
+	Pools.FindOrAdd(Type).Free.Add(Enemy);
 	++NumPooled;
 	UpdateStats();
 }
@@ -125,25 +204,36 @@ void UMegaEnemyPoolSubsystem::ReleaseAllEnemies()
 	UpdateStats();
 }
 
-void UMegaEnemyPoolSubsystem::Prewarm(TSubclassOf<AMegaEnemy> EnemyClass, int32 Count)
+void UMegaEnemyPoolSubsystem::Prewarm(UMegaEnemyData* Type, int32 Count)
 {
-	if (!EnemyClass || Count <= 0)
+	int32 Created = 0;
+	PrewarmSome(Type, Count, MAX_int32, Created);
+}
+
+bool UMegaEnemyPoolSubsystem::PrewarmSome(UMegaEnemyData* Type, int32 Count, int32 MaxToCreate, int32& OutCreated)
+{
+	OutCreated = 0;
+	if (!Type || Count <= 0)
 	{
-		return;
+		return true;
 	}
 
-	FMegaEnemyPoolList& List = Pools.FindOrAdd(EnemyClass.Get());
-	while (List.Free.Num() < Count)
+	FMegaEnemyPoolList& List = Pools.FindOrAdd(Type);
+	while (List.Free.Num() < Count && OutCreated < MaxToCreate)
 	{
-		AMegaEnemy* Enemy = SpawnPooledEnemy(EnemyClass.Get());
+		AMegaEnemy* Enemy = SpawnPooledEnemy(Type);
 		if (!Enemy)
 		{
-			break;
+			// No se puede crear: se da por terminado para no reintentar cada tick
+			UpdateStats();
+			return true;
 		}
 		List.Free.Add(Enemy);
 		++NumPooled;
+		++OutCreated;
 	}
 	UpdateStats();
+	return List.Free.Num() >= Count;
 }
 
 AMegaEnemy* UMegaEnemyPoolSubsystem::FindFarthestLivingEnemy(const FVector& Origin, float MinDistance)
@@ -208,3 +298,108 @@ void UMegaEnemyPoolSubsystem::UpdateStats()
 	SET_DWORD_STAT(STAT_MegaEnemiesSpawned, NumSpawned);
 #endif
 }
+
+// ---------------------------------------------------------------------------
+// Comando de consola de prueba: MegaSpawnEnemy <NombreDelTipo> [cantidad]
+// ---------------------------------------------------------------------------
+
+#if !UE_BUILD_SHIPPING
+static void SpawnEnemiesNearPlayer(UWorld* World, UMegaEnemyData* Type, int32 Count)
+{
+	UMegaEnemyPoolSubsystem* Pool = World ? World->GetSubsystem<UMegaEnemyPoolSubsystem>() : nullptr;
+	APawn* Player = UGameplayStatics::GetPlayerPawn(World, 0);
+	if (!Pool || !Player || !Type)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("MegaSpawnEnemy: no hay jugador o pool (¿estás en Play?)."));
+		return;
+	}
+
+	const float HalfHeight = Type->GetCapsuleHalfHeightClamped();
+	const FVector PlayerLocation = Player->GetActorLocation();
+	const float BaseYaw = Player->GetActorRotation().Yaw;
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(MegaSpawnEnemyCommand), false, Player);
+
+	int32 Spawned = 0;
+	for (int32 i = 0; i < Count; ++i)
+	{
+		// Delante del jugador, repartidos en abanico (para verlos aparecer)
+		const float Yaw = BaseYaw + FMath::FRandRange(-60.f, 60.f);
+		const float Distance = FMath::FRandRange(600.f, 1000.f);
+		const FVector Flat = PlayerLocation + FRotator(0.f, Yaw, 0.f).Vector() * Distance;
+
+		FVector Location(Flat.X, Flat.Y, PlayerLocation.Z);
+		FHitResult Hit;
+		if (World->LineTraceSingleByChannel(Hit, Location + FVector(0.f, 0.f, 1000.f), Location - FVector(0.f, 0.f, 3000.f),
+			ECC_Visibility, Params))
+		{
+			Location = Hit.ImpactPoint + FVector(0.f, 0.f, HalfHeight + 2.f);
+		}
+
+		const FRotator FacePlayer(0.f, (PlayerLocation - Location).Rotation().Yaw, 0.f);
+		Spawned += Pool->AcquireEnemy(Type, Location, FacePlayer, 1.f, 1.f) ? 1 : 0;
+	}
+	UE_LOG(LogTemp, Log, TEXT("MegaSpawnEnemy: %d x %s"), Spawned, *Type->GetName());
+}
+
+static void MegaSpawnEnemyCommand(const TArray<FString>& Args, UWorld* World)
+{
+	// Todos los Data Assets de tipos de enemigo del proyecto
+	TArray<FAssetData> EnemyAssets;
+	IAssetRegistry::GetChecked().GetAssetsByClass(UMegaEnemyData::StaticClass()->GetClassPathName(), EnemyAssets, true);
+
+	auto ListTypes = [&EnemyAssets]()
+	{
+		FString Names;
+		for (const FAssetData& Asset : EnemyAssets)
+		{
+			Names += FString::Printf(TEXT(" %s"), *Asset.AssetName.ToString());
+		}
+		UE_LOG(LogTemp, Warning, TEXT("Tipos de enemigo disponibles:%s"), Names.IsEmpty() ? TEXT(" (ninguno)") : *Names);
+	};
+
+	if (Args.Num() < 1)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Uso: MegaSpawnEnemy <NombreDelTipo> [cantidad]"));
+		ListTypes();
+		return;
+	}
+
+	UMegaEnemyPoolSubsystem* Pool = World ? World->GetSubsystem<UMegaEnemyPoolSubsystem>() : nullptr;
+	if (!Pool)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("MegaSpawnEnemy: no hay pool de enemigos (¿estás en Play?)."));
+		return;
+	}
+
+	const FAssetData* Found = EnemyAssets.FindByPredicate([&Args](const FAssetData& Asset)
+	{
+		return Asset.AssetName.ToString().Equals(Args[0], ESearchCase::IgnoreCase);
+	});
+	UMegaEnemyData* Type = Found ? Cast<UMegaEnemyData>(Found->GetAsset()) : nullptr;
+	if (!Type)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("MegaSpawnEnemy: no existe el tipo '%s'."), *Args[0]);
+		ListTypes();
+		return;
+	}
+
+	const int32 Count = (Args.Num() > 1 && Args[1].IsNumeric()) ? FMath::Clamp(FCString::Atoi(*Args[1]), 1, 500) : 1;
+
+	// Primero el arte (asíncrono); aparecen cuando esté cargado
+	TWeakObjectPtr<UWorld> WeakWorld(World);
+	TStrongObjectPtr<UMegaEnemyData> KeepType(Type);
+	Pool->PreloadEnemyTypes({ Type }, FStreamableDelegate::CreateLambda([WeakWorld, KeepType, Count]()
+	{
+		if (WeakWorld.IsValid())
+		{
+			SpawnEnemiesNearPlayer(WeakWorld.Get(), KeepType.Get(), Count);
+		}
+	}));
+}
+
+static FAutoConsoleCommandWithWorldAndArgs GMegaSpawnEnemyCommand(
+	TEXT("MegaSpawnEnemy"),
+	TEXT("Hace aparecer enemigos de un tipo delante del jugador. Uso: MegaSpawnEnemy <NombreDelTipo> [cantidad] (sin argumentos lista los tipos)"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&MegaSpawnEnemyCommand));
+#endif

@@ -1,5 +1,5 @@
 #include "MegaWaveData.h"
-#include "MegaEnemy.h"
+#include "MegaEnemyData.h"
 
 #include "Curves/CurveFloat.h"
 
@@ -33,7 +33,7 @@ const FMegaWaveEnemyEntry* UMegaWaveData::PickEnemy(float TimeSeconds) const
 	float TotalWeight = 0.f;
 	for (const FMegaWaveEnemyEntry& Entry : Enemies)
 	{
-		if (Entry.EnemyClass && Entry.SpawnWeight > 0.f && TimeSeconds >= Entry.StartTime)
+		if (Entry.EnemyData && Entry.SpawnWeight > 0.f && TimeSeconds >= Entry.StartTime)
 		{
 			TotalWeight += Entry.SpawnWeight;
 		}
@@ -47,7 +47,7 @@ const FMegaWaveEnemyEntry* UMegaWaveData::PickEnemy(float TimeSeconds) const
 	const FMegaWaveEnemyEntry* LastValid = nullptr;
 	for (const FMegaWaveEnemyEntry& Entry : Enemies)
 	{
-		if (Entry.EnemyClass && Entry.SpawnWeight > 0.f && TimeSeconds >= Entry.StartTime)
+		if (Entry.EnemyData && Entry.SpawnWeight > 0.f && TimeSeconds >= Entry.StartTime)
 		{
 			LastValid = &Entry;
 			Roll -= Entry.SpawnWeight;
@@ -59,4 +59,15 @@ const FMegaWaveEnemyEntry* UMegaWaveData::PickEnemy(float TimeSeconds) const
 	}
 	// Redondeo: el último disponible
 	return LastValid;
+}
+
+void UMegaWaveData::GetEnemyTypes(TArray<UMegaEnemyData*>& OutTypes) const
+{
+	for (const FMegaWaveEnemyEntry& Entry : Enemies)
+	{
+		if (Entry.EnemyData)
+		{
+			OutTypes.AddUnique(Entry.EnemyData);
+		}
+	}
 }

@@ -6,7 +6,11 @@
 #include "Combat/MegaHealthComponent.h"
 #include "Progression/MegaXPSubsystem.h"
 
+#include "Animation/AnimInstance.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Materials/MaterialInterface.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -51,6 +55,12 @@ void AMegaEnemy::BeginPlay()
 	DefaultCapsuleCollision = GetCapsuleComponent()->GetCollisionEnabled();
 	ApplyEnemyData();
 	IgnoreCameraCollision();
+
+	// Los del pool lanzan "On Enemy Spawned" al salir del pool, no al crearse ocultos
+	if (!bPooled)
+	{
+		ReceiveEnemyActivated();
+	}
 }
 
 void AMegaEnemy::IgnoreCameraCollision()
@@ -66,6 +76,12 @@ void AMegaEnemy::IgnoreCameraCollision()
 
 void AMegaEnemy::ApplyEnemyData()
 {
+	ApplyEnemyVisuals();
+	ApplyEnemyStats();
+}
+
+void AMegaEnemy::ApplyEnemyStats()
+{
 	if (!EnemyData)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("%s: no tiene EnemyData asignado; se usan los valores por defecto."), *GetName());
@@ -77,20 +93,130 @@ void AMegaEnemy::ApplyEnemyData()
 	HealthComponent->InitializeHealth(EnemyData->MaxHealth * HealthMultiplier);
 }
 
+// Referencia blanda ya cargada; si no lo está (enemigo colocado a mano, tipo sin precargar), se carga ahora
+template <typename T>
+static T* GetOrLoadEnemyAsset(const TSoftObjectPtr<T>& Soft, const UMegaEnemyData* Data)
+{
+	if (Soft.IsNull())
+	{
+		return nullptr;
+	}
+	T* Asset = Soft.Get();
+	if (!Asset)
+	{
+		UE_LOG(LogTemp, Log, TEXT("%s: '%s' no estaba precargado; se carga ahora."), *GetNameSafe(Data), *Soft.ToString());
+		Asset = Soft.LoadSynchronous();
+	}
+	return Asset;
+}
+
+void AMegaEnemy::ApplyEnemyVisuals()
+{
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	if (!EnemyData || !MeshComp)
+	{
+		return;
+	}
+
+	// Cápsula
+	const float Radius = EnemyData->CapsuleRadius;
+	const float HalfHeight = EnemyData->GetCapsuleHalfHeightClamped();
+	GetCapsuleComponent()->SetCapsuleSize(Radius, HalfHeight, true);
+
+	// Malla y Anim BP (sin valor = lo que tenga el Blueprint)
+	if (USkeletalMesh* NewMesh = GetOrLoadEnemyAsset(EnemyData->SkeletalMesh, EnemyData))
+	{
+		MeshComp->SetSkeletalMeshAsset(NewMesh);
+	}
+	if (!EnemyData->AnimClass.IsNull())
+	{
+		UClass* AnimClass = EnemyData->AnimClass.Get();
+		if (!AnimClass)
+		{
+			UE_LOG(LogTemp, Log, TEXT("%s: Anim BP no precargado; se carga ahora."), *EnemyData->GetName());
+			AnimClass = EnemyData->AnimClass.LoadSynchronous();
+		}
+		if (AnimClass)
+		{
+			MeshComp->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+			MeshComp->SetAnimInstanceClass(AnimClass);
+		}
+	}
+
+	// Materiales por ranura: se asignan los assets tal cual (sin instancias dinámicas)
+	for (int32 Slot = 0; Slot < EnemyData->Materials.Num(); ++Slot)
+	{
+		if (UMaterialInterface* Material = GetOrLoadEnemyAsset(EnemyData->Materials[Slot], EnemyData))
+		{
+			MeshComp->SetMaterial(Slot, Material);
+		}
+	}
+
+	// Posición respecto a la base de la cápsula, giro y escala
+	const FVector MeshLocation = FVector(0.f, 0.f, -HalfHeight) + EnemyData->MeshOffset;
+	MeshComp->SetRelativeLocationAndRotation(MeshLocation, EnemyData->MeshRotation);
+	MeshComp->SetRelativeScale3D(EnemyData->VisualScale);
+	// ACharacter guarda el offset inicial de la malla (suavizado de red, agacharse): se actualiza
+	CacheInitialMeshOffset(MeshLocation, EnemyData->MeshRotation);
+
+	ResetPrimitiveData();
+}
+
+void AMegaEnemy::ResetPrimitiveData()
+{
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	if (!MeshComp)
+	{
+		return;
+	}
+
+	GetWorldTimerManager().ClearTimer(HitFlashTimer);
+	if (HitFlashPrimitiveDataIndex >= 0)
+	{
+		MeshComp->SetCustomPrimitiveDataFloat(HitFlashPrimitiveDataIndex, 0.f);
+	}
+
+	if (TintPrimitiveDataIndex >= 0)
+	{
+		FLinearColor Tint = EnemyData ? EnemyData->TintColor : FLinearColor::White;
+		const float Variation = EnemyData ? EnemyData->TintBrightnessVariation : 0.f;
+		if (Variation > 0.f)
+		{
+			const float Brightness = 1.f + FMath::FRandRange(-Variation, Variation);
+			Tint = FLinearColor(Tint.R * Brightness, Tint.G * Brightness, Tint.B * Brightness, Tint.A);
+		}
+		MeshComp->SetCustomPrimitiveDataVector4(TintPrimitiveDataIndex, FVector4(Tint.R, Tint.G, Tint.B, Tint.A));
+	}
+}
+
+void AMegaEnemy::StartHitFlash()
+{
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	if (!MeshComp || HitFlashPrimitiveDataIndex < 0 || HitFlashDuration <= 0.f)
+	{
+		return;
+	}
+	MeshComp->SetCustomPrimitiveDataFloat(HitFlashPrimitiveDataIndex, 1.f);
+	GetWorldTimerManager().SetTimer(HitFlashTimer, this, &AMegaEnemy::EndHitFlash, HitFlashDuration, false);
+}
+
+void AMegaEnemy::EndHitFlash()
+{
+	if (USkeletalMeshComponent* MeshComp = GetMesh(); MeshComp && HitFlashPrimitiveDataIndex >= 0)
+	{
+		MeshComp->SetCustomPrimitiveDataFloat(HitFlashPrimitiveDataIndex, 0.f);
+	}
+}
+
 bool AMegaEnemy::IsDead() const
 {
 	return bInPool || HealthComponent->IsDead();
 }
 
-void AMegaEnemy::ActivateFromPool(const FVector& Location, const FRotator& Rotation, UMegaEnemyData* NewEnemyData,
-	float InHealthMultiplier, float InDamageMultiplier)
+void AMegaEnemy::ActivateFromPool(const FVector& Location, const FRotator& Rotation, float InHealthMultiplier, float InDamageMultiplier)
 {
 	GetWorldTimerManager().ClearTimer(ReturnToPoolTimer);
 
-	if (NewEnemyData)
-	{
-		EnemyData = NewEnemyData;
-	}
 	HealthMultiplier = FMath::Max(0.01f, InHealthMultiplier);
 	DamageMultiplier = FMath::Max(0.f, InDamageMultiplier);
 
@@ -126,8 +252,10 @@ void AMegaEnemy::ActivateFromPool(const FVector& Location, const FRotator& Rotat
 	MoveComp->SetDefaultMovementMode();
 	MoveComp->StopMovementImmediately();
 
-	// Vida (con multiplicador) y velocidad máxima del Data Asset
-	ApplyEnemyData();
+	// Vida (con multiplicador) y velocidad máxima del Data Asset. El arte no se toca:
+	// se asignó al crear el actor y el pool es por tipo
+	ApplyEnemyStats();
+	ResetPrimitiveData();
 	bInPool = false;
 
 	ReceiveEnemyActivated();
@@ -136,6 +264,7 @@ void AMegaEnemy::ActivateFromPool(const FVector& Location, const FRotator& Rotat
 void AMegaEnemy::DeactivateToPool()
 {
 	GetWorldTimerManager().ClearTimer(ReturnToPoolTimer);
+	GetWorldTimerManager().ClearTimer(HitFlashTimer);
 	bInPool = true;
 
 	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
@@ -208,7 +337,12 @@ float AMegaEnemy::ReceiveMegaDamage_Implementation(float Amount, AActor* DamageC
 	{
 		return 0.f;
 	}
-	return HealthComponent->ApplyDamage(Amount, DamageCauser);
+	const float Applied = HealthComponent->ApplyDamage(Amount, DamageCauser);
+	if (Applied > 0.f)
+	{
+		StartHitFlash();
+	}
+	return Applied;
 }
 
 float AMegaEnemy::GetContactDamage_Implementation() const

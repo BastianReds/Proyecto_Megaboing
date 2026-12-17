@@ -10,7 +10,11 @@ class UMegaHealthComponent;
 
 /**
  * Enemigo básico: persigue al jugador en línea recta, tiene vida y muere al llegar a 0.
- * - Lee vida, velocidad y daño de contacto de un UMegaEnemyData.
+ * - Lee estadísticas, arte y tamaño de un UMegaEnemyData (su tipo).
+ * - El arte (malla, materiales, Anim BP, escala, cápsula) se asigna UNA vez al crearlo;
+ *   al reutilizarlo desde el pool solo se reinician vida, estado y velocidad.
+ * - Variaciones sin instancias dinámicas de material: Custom Primitive Data en la malla
+ *   (tinte en TintPrimitiveDataIndex..+3, parpadeo de daño en HitFlashPrimitiveDataIndex).
  * - Hace daño por contacto (IMegaDamageSource): el jugador lo recibe al solaparse con él.
  * - Recibe daño por la vía común (IMegaDamageable / UMegaDamageLibrary).
  */
@@ -24,7 +28,8 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 
-	// Vuelve a aplicar los valores del Data Asset (útil si se cambia el tipo al aparecer)
+	// Vuelve a aplicar todo el Data Asset (arte, tamaño y estadísticas). Cambiar el arte no es
+	// barato: el juego solo lo hace al crear el actor
 	UFUNCTION(BlueprintCallable, Category = "Mega|Enemigo")
 	void ApplyEnemyData();
 
@@ -43,9 +48,11 @@ public:
 	// Lo marca como gestionado por el pool: al morir vuelve al pool en vez de destruirse
 	void MarkAsPooled() { bPooled = true; }
 
-	// Lo saca del pool: lo coloca, reinicia vida, estado y velocidad, y lo vuelve a activar
-	void ActivateFromPool(const FVector& Location, const FRotator& Rotation, UMegaEnemyData* NewEnemyData,
-		float InHealthMultiplier, float InDamageMultiplier);
+	// Fija su tipo antes de terminar de crearlo (spawn diferido). El tipo no cambia después
+	void SetEnemyDataBeforeSpawn(UMegaEnemyData* InEnemyData) { EnemyData = InEnemyData; }
+
+	// Lo saca del pool: lo coloca, reinicia vida, estado y velocidad, y lo vuelve a activar (sin tocar el arte)
+	void ActivateFromPool(const FVector& Location, const FRotator& Rotation, float InHealthMultiplier, float InDamageMultiplier);
 
 	// Lo apaga (sin tick, sin colisión, oculto) para guardarlo en el pool
 	void DeactivateToPool();
@@ -62,12 +69,13 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
-	// Para efectos de muerte en Blueprint (animación, partículas, sonido, soltar XP...)
+	// Al morir: efectos en Blueprint (animación, partículas, sonido...). La gema de XP ya la suelta C++
 	UFUNCTION(BlueprintImplementableEvent, Category = "Mega|Enemigo", meta = (DisplayName = "On Enemy Died"))
 	void ReceiveEnemyDied(AActor* Killer);
 
-	// Al reaparecer desde el pool: reinicia aquí lo visual (animación de muerte, materiales, efectos...)
-	UFUNCTION(BlueprintImplementableEvent, Category = "Mega|Enemigo", meta = (DisplayName = "On Enemy Activated"))
+	// Al aparecer (cada vez que sale del pool, o al empezar si está colocado en el nivel):
+	// efectos de aparición y reiniciar lo visual que dejó la muerte anterior
+	UFUNCTION(BlueprintImplementableEvent, Category = "Mega|Enemigo", meta = (DisplayName = "On Enemy Spawned"))
 	void ReceiveEnemyActivated();
 
 	// ---------- Componentes ----------
@@ -77,7 +85,7 @@ protected:
 
 	// ---------- Datos ----------
 
-	// Data Asset con los valores de este enemigo (vida, velocidad, daño de contacto)
+	// Tipo de enemigo. Los del pool lo reciben del spawner; uno colocado a mano usa el que tenga aquí
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Enemigo")
 	TObjectPtr<UMegaEnemyData> EnemyData;
 
@@ -96,12 +104,40 @@ protected:
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Mega|Enemigo")
 	float DamageMultiplier = 1.f;
 
+	// ---------- Custom Primitive Data (sin instancias dinámicas de material) ----------
+
+	// Primer índice del tinte (usa 4 seguidos: R, G, B, A). -1 = no escribir tinte.
+	// En el material: Vector Parameter con "Use Custom Primitive Data" y este índice
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Material", meta = (ClampMin = "-1"))
+	int32 TintPrimitiveDataIndex = 0;
+
+	// Índice del parpadeo al recibir daño (1 = acaba de recibir daño, 0 = normal). -1 = desactivado.
+	// En el material: Scalar Parameter con "Use Custom Primitive Data" y este índice
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Material", meta = (ClampMin = "-1"))
+	int32 HitFlashPrimitiveDataIndex = 4;
+
+	// Segundos que dura el parpadeo
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Material", meta = (ClampMin = "0.0", Units = "s"))
+	float HitFlashDuration = 0.1f;
+
 private:
 	UFUNCTION()
 	void HandleDeath(UMegaHealthComponent* DeadHealthComponent, AActor* Killer);
 
 	// Hace que todos los componentes con colisión del enemigo ignoren el canal Camera
 	void IgnoreCameraCollision();
+
+	// Malla, materiales, Anim BP, escala, offset y cápsula del Data Asset (solo al crearlo)
+	void ApplyEnemyVisuals();
+
+	// Vida (con multiplicador) y velocidad del Data Asset (cada vez que aparece)
+	void ApplyEnemyStats();
+
+	// Tinte (con variación al azar) y parpadeo a 0, por Custom Primitive Data
+	void ResetPrimitiveData();
+
+	void StartHitFlash();
+	void EndHitFlash();
 
 	// Jugador al que persigue (se busca de nuevo si deja de ser válido)
 	TWeakObjectPtr<APawn> TargetPawn;
@@ -119,4 +155,5 @@ private:
 	TArray<TWeakObjectPtr<UActorComponent>> PausedTickComponents;
 
 	FTimerHandle ReturnToPoolTimer;
+	FTimerHandle HitFlashTimer;
 };

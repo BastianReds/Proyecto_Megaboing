@@ -1,5 +1,6 @@
 #include "MegaEnemySpawner.h"
 #include "MegaEnemy.h"
+#include "MegaEnemyData.h"
 #include "MegaEnemyPoolSubsystem.h"
 #include "MegaWaveData.h"
 
@@ -39,7 +40,9 @@ void AMegaEnemySpawner::BeginPlay()
 		return;
 	}
 
-	PrewarmPool();
+	// Arte de todos los tipos en segundo plano; al terminar se precalienta el pool y,
+	// si bStartOnBeginPlay, empiezan las oleadas
+	PreloadEnemyTypes();
 	if (bStartOnBeginPlay)
 	{
 		StartWaves();
@@ -52,28 +55,88 @@ UMegaEnemyPoolSubsystem* AMegaEnemySpawner::GetPool() const
 	return World ? World->GetSubsystem<UMegaEnemyPoolSubsystem>() : nullptr;
 }
 
-void AMegaEnemySpawner::PrewarmPool()
+void AMegaEnemySpawner::PreloadEnemyTypes()
 {
 	UMegaEnemyPoolSubsystem* Pool = GetPool();
-	if (!Pool || !WaveData)
+	if (!Pool || !WaveData || bLoadRequested)
 	{
 		return;
 	}
 
-	// Suma por clase (varias entradas pueden usar el mismo Blueprint con distinto Data Asset)
-	TMap<UClass*, int32> CountPerClass;
+	bLoadRequested = true;
+	TArray<UMegaEnemyData*> Types;
+	WaveData->GetEnemyTypes(Types);
+	Pool->PreloadEnemyTypes(Types, FStreamableDelegate::CreateUObject(this, &AMegaEnemySpawner::HandleEnemyTypesLoaded));
+}
+
+void AMegaEnemySpawner::HandleEnemyTypesLoaded()
+{
+	if (bAssetsLoaded)
+	{
+		return;
+	}
+	bAssetsLoaded = true;
+
+	PrewarmPool();
+	if (bStartWhenLoaded)
+	{
+		bStartWhenLoaded = false;
+		StartWaves();
+	}
+	UpdateTickEnabled();
+}
+
+void AMegaEnemySpawner::PrewarmPool()
+{
+	if (!WaveData || !bAssetsLoaded)
+	{
+		// Sin el arte cargado se crearían con cargas síncronas: se hará al terminar la precarga
+		return;
+	}
+
+	// Suma por tipo (varias entradas pueden usar el mismo Data Asset)
+	TMap<UMegaEnemyData*, int32> CountPerType;
 	for (const FMegaWaveEnemyEntry& Entry : WaveData->Enemies)
 	{
-		if (Entry.EnemyClass && Entry.PrewarmCount > 0)
+		if (Entry.EnemyData && Entry.PrewarmCount > 0)
 		{
-			CountPerClass.FindOrAdd(Entry.EnemyClass.Get()) += Entry.PrewarmCount;
+			CountPerType.FindOrAdd(Entry.EnemyData) += Entry.PrewarmCount;
 		}
 	}
-	for (const TPair<UClass*, int32>& Pair : CountPerClass)
+	// Objetivo = enemigos libres en el pool de ese tipo (llamarla dos veces no duplica)
+	for (const TPair<UMegaEnemyData*, int32>& Pair : CountPerType)
 	{
-		Pool->Prewarm(Pair.Key, Pair.Value);
+		int32& Target = PrewarmQueue.FindOrAdd(Pair.Key);
+		Target = FMath::Max(Target, Pair.Value);
 	}
-	bPrewarmed = true;
+	UpdateTickEnabled();
+}
+
+void AMegaEnemySpawner::ProcessPrewarmQueue()
+{
+	UMegaEnemyPoolSubsystem* Pool = GetPool();
+	if (!Pool)
+	{
+		PrewarmQueue.Reset();
+		return;
+	}
+
+	int32 Budget = MaxPrewarmPerFrame;
+	for (auto It = PrewarmQueue.CreateIterator(); It && Budget > 0; ++It)
+	{
+		int32 Created = 0;
+		const bool bDone = Pool->PrewarmSome(It->Key, It->Value, Budget, Created);
+		Budget -= Created;
+		if (bDone)
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void AMegaEnemySpawner::UpdateTickEnabled()
+{
+	SetActorTickEnabled(bRunning || PrewarmQueue.Num() > 0);
 }
 
 void AMegaEnemySpawner::StartWaves()
@@ -83,20 +146,24 @@ void AMegaEnemySpawner::StartWaves()
 		UE_LOG(LogTemp, Warning, TEXT("%s: no se pueden empezar las oleadas sin WaveData."), *GetName());
 		return;
 	}
-	if (!bPrewarmed)
+	if (!bAssetsLoaded)
 	{
-		PrewarmPool();
+		// Empiezan en cuanto termine la carga asíncrona (sin cargas síncronas ni tirones)
+		bStartWhenLoaded = true;
+		PreloadEnemyTypes();
+		return;
 	}
 
 	bRunning = true;
-	SetActorTickEnabled(true);
+	UpdateTickEnabled();
 }
 
 void AMegaEnemySpawner::StopWaves(bool bReleaseEnemies)
 {
 	bRunning = false;
+	bStartWhenLoaded = false;
 	SpawnAccumulator = 0.f;
-	SetActorTickEnabled(false);
+	UpdateTickEnabled();
 
 	if (bReleaseEnemies)
 	{
@@ -129,6 +196,15 @@ void AMegaEnemySpawner::Tick(float DeltaSeconds)
 {
 	SCOPE_CYCLE_COUNTER(STAT_MegaSpawnerTick);
 	Super::Tick(DeltaSeconds);
+
+	if (PrewarmQueue.Num() > 0)
+	{
+		ProcessPrewarmQueue();
+		if (!bRunning)
+		{
+			UpdateTickEnabled();
+		}
+	}
 
 	UMegaEnemyPoolSubsystem* Pool = GetPool();
 	APawn* Player = GetPlayerPawn();
@@ -177,9 +253,8 @@ void AMegaEnemySpawner::Tick(float DeltaSeconds)
 			}
 		}
 
-		const AMegaEnemy* EnemyDefaults = Entry->EnemyClass->GetDefaultObject<AMegaEnemy>();
 		FVector SpawnLocation;
-		if (!FindSpawnLocation(PlayerLocation, EnemyDefaults, SpawnLocation))
+		if (!FindSpawnLocation(PlayerLocation, Entry->EnemyData, SpawnLocation))
 		{
 			// Ningún punto válido ahora: se reintenta en el siguiente tick
 			break;
@@ -196,8 +271,8 @@ void AMegaEnemySpawner::Tick(float DeltaSeconds)
 		}
 
 		const FRotator FacePlayer = FRotator(0.f, (PlayerLocation - SpawnLocation).Rotation().Yaw, 0.f);
-		AMegaEnemy* Enemy = Pool->AcquireEnemy(Entry->EnemyClass, SpawnLocation, FacePlayer,
-			Entry->EnemyDataOverride, HealthMultiplier, DamageMultiplier);
+		AMegaEnemy* Enemy = Pool->AcquireEnemy(Entry->EnemyData, SpawnLocation, FacePlayer,
+			HealthMultiplier, DamageMultiplier);
 		if (Enemy)
 		{
 			++LastLiving;
@@ -212,17 +287,17 @@ void AMegaEnemySpawner::Tick(float DeltaSeconds)
 	}
 }
 
-bool AMegaEnemySpawner::FindSpawnLocation(const FVector& Center, const AMegaEnemy* EnemyDefaults, FVector& OutLocation)
+bool AMegaEnemySpawner::FindSpawnLocation(const FVector& Center, const UMegaEnemyData* EnemyType, FVector& OutLocation)
 {
 	UWorld* World = GetWorld();
-	if (!World || !EnemyDefaults)
+	if (!World || !EnemyType)
 	{
 		return false;
 	}
 
-	const UCapsuleComponent* Capsule = EnemyDefaults->GetCapsuleComponent();
-	const float HalfHeight = Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 90.f;
-	const float Radius = Capsule ? Capsule->GetScaledCapsuleRadius() : 40.f;
+	// Tamaño de la cápsula del tipo (la que tendrá el actor)
+	const float HalfHeight = EnemyType->GetCapsuleHalfHeightClamped();
+	const float Radius = EnemyType->CapsuleRadius;
 	const float MinFloorNormalZ = FMath::Cos(FMath::DegreesToRadians(MaxGroundSlope));
 	const float MinRadius = FMath::Min(SpawnRingMinRadius, SpawnRingMaxRadius);
 	const float MaxRadius = FMath::Max(SpawnRingMinRadius, SpawnRingMaxRadius);
@@ -312,7 +387,12 @@ FString AMegaEnemySpawner::GetStatusString()
 	const int32 Pooled = Pool ? Pool->GetNumPooled() : 0;
 	const int32 Created = Pool ? Pool->GetNumSpawned() : 0;
 
-	FString Text = FString::Printf(TEXT("Oleadas %s | t=%.1fs"), bRunning ? TEXT("EN MARCHA") : TEXT("PARADAS"), WaveTime);
+	const TCHAR* State = bRunning ? TEXT("EN MARCHA") : (bStartWhenLoaded ? TEXT("CARGANDO ARTE") : TEXT("PARADAS"));
+	FString Text = FString::Printf(TEXT("Oleadas %s | t=%.1fs"), State, WaveTime);
+	if (PrewarmQueue.Num() > 0)
+	{
+		Text += TEXT(" | precalentando pool");
+	}
 	if (WaveData)
 	{
 		Text += FString::Printf(TEXT(" | %.2f enemigos/s | max vivos %d | vida x%.2f | daño x%.2f"),

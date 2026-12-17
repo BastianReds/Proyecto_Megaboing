@@ -6,6 +6,7 @@
 
 class AMegaEnemy;
 class APlayerController;
+class UMegaEnemyData;
 class UMegaEnemyPoolSubsystem;
 class UMegaWaveData;
 struct FMegaWaveEnemyEntry;
@@ -13,7 +14,8 @@ struct FMegaWaveEnemyEntry;
 /**
  * Hace aparecer enemigos en un anillo alrededor del jugador, fuera de la pantalla
  * y sobre suelo válido, según un UMegaWaveData. Colócalo una vez en el nivel.
- * - Usa el pool de enemigos (no crea ni destruye actores en mitad de la partida).
+ * - Precarga de forma asíncrona el arte de todos los tipos de la oleada antes de empezar.
+ * - Usa el pool de enemigos, uno por tipo (no crea ni destruye actores en mitad de la partida).
  * - Tick con intervalo y un máximo de apariciones por tick para no provocar picos.
  * - Con el máximo de vivos alcanzado, recicla los enemigos más lejanos en lugar de crear más.
  * Consola: MegaStartWaves [segundos], MegaStopWaves [clear], MegaWaveStatus, stat MegaWaves.
@@ -50,9 +52,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Mega|Oleadas")
 	UMegaWaveData* GetWaveData() const { return WaveData; }
 
-	// Crea los enemigos ocultos que indica el Data Asset (se llama solo al empezar)
+	// Pone en cola la creación de los enemigos ocultos que indica el Data Asset (se llama sola
+	// al terminar la precarga). Se crean poco a poco: MaxPrewarmPerFrame por tick
 	UFUNCTION(BlueprintCallable, Category = "Mega|Oleadas")
 	void PrewarmPool();
+
+	// Pide la carga asíncrona del arte de todos los tipos de la oleada (se llama sola al empezar)
+	UFUNCTION(BlueprintCallable, Category = "Mega|Oleadas")
+	void PreloadEnemyTypes();
+
+	// true cuando el arte de todos los tipos de la oleada está cargado
+	UFUNCTION(BlueprintPure, Category = "Mega|Oleadas")
+	bool AreEnemyTypesLoaded() const { return bAssetsLoaded; }
 
 	// Texto con el estado actual, para la consola y la depuración en pantalla
 	FString GetStatusString();
@@ -81,6 +92,10 @@ protected:
 	// Presupuesto: enemigos que pueden aparecer como máximo en un mismo tick
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Oleadas", meta = (ClampMin = "1"))
 	int32 MaxSpawnsPerFrame = 4;
+
+	// Presupuesto: enemigos ocultos que se crean como máximo por tick al precalentar el pool
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Oleadas", meta = (ClampMin = "1"))
+	int32 MaxPrewarmPerFrame = 4;
 
 	// ---------- Dónde aparecen ----------
 
@@ -138,10 +153,28 @@ private:
 	// Jugador y su controlador, guardados (solo se buscan de nuevo si dejan de ser válidos)
 	APawn* GetPlayerPawn();
 
-	bool FindSpawnLocation(const FVector& Center, const AMegaEnemy* EnemyDefaults, FVector& OutLocation);
+	bool FindSpawnLocation(const FVector& Center, const UMegaEnemyData* EnemyType, FVector& OutLocation);
 	bool IsLocationOnScreen(const FVector& Location, float HalfHeight) const;
 
 	UMegaEnemyPoolSubsystem* GetPool() const;
+
+	// Fin de la carga asíncrona del arte
+	void HandleEnemyTypesLoaded();
+
+	// Crea parte de los enemigos ocultos pendientes (con presupuesto por tick)
+	void ProcessPrewarmQueue();
+
+	// El tick hace falta mientras haya oleadas o precalentamiento pendiente
+	void UpdateTickEnabled();
+
+	// Tipos y cantidad pendientes de crear ocultos
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<UMegaEnemyData>, int32> PrewarmQueue;
+
+	bool bLoadRequested = false;
+	bool bAssetsLoaded = false;
+	// StartWaves llegó antes de terminar la carga: empiezan al terminar
+	bool bStartWhenLoaded = false;
 
 	TWeakObjectPtr<APawn> CachedPlayer;
 	TWeakObjectPtr<APlayerController> CachedController;
@@ -149,7 +182,6 @@ private:
 	float WaveTime = 0.f;
 	float SpawnAccumulator = 0.f;
 	bool bRunning = false;
-	bool bPrewarmed = false;
 
 	// Último estado calculado (para depurar)
 	int32 LastLiving = 0;
