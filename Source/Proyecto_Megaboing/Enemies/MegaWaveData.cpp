@@ -1,7 +1,8 @@
 #include "MegaWaveData.h"
-#include "MegaEnemy.h"
+#include "MegaEnemyData.h"
 
 #include "Curves/CurveFloat.h"
+#include "Misc/DataValidation.h"
 
 static float EvaluateCurveOr(const UCurveFloat* Curve, float Time, float Fallback)
 {
@@ -33,7 +34,7 @@ const FMegaWaveEnemyEntry* UMegaWaveData::PickEnemy(float TimeSeconds) const
 	float TotalWeight = 0.f;
 	for (const FMegaWaveEnemyEntry& Entry : Enemies)
 	{
-		if (Entry.EnemyClass && Entry.SpawnWeight > 0.f && TimeSeconds >= Entry.StartTime)
+		if (Entry.IsUsable() && Entry.SpawnWeight > 0.f && TimeSeconds >= Entry.StartTime)
 		{
 			TotalWeight += Entry.SpawnWeight;
 		}
@@ -47,7 +48,7 @@ const FMegaWaveEnemyEntry* UMegaWaveData::PickEnemy(float TimeSeconds) const
 	const FMegaWaveEnemyEntry* LastValid = nullptr;
 	for (const FMegaWaveEnemyEntry& Entry : Enemies)
 	{
-		if (Entry.EnemyClass && Entry.SpawnWeight > 0.f && TimeSeconds >= Entry.StartTime)
+		if (Entry.IsUsable() && Entry.SpawnWeight > 0.f && TimeSeconds >= Entry.StartTime)
 		{
 			LastValid = &Entry;
 			Roll -= Entry.SpawnWeight;
@@ -60,3 +61,37 @@ const FMegaWaveEnemyEntry* UMegaWaveData::PickEnemy(float TimeSeconds) const
 	// Redondeo: el último disponible
 	return LastValid;
 }
+
+void UMegaWaveData::GetEnemyTypes(TArray<UMegaEnemyData*>& OutTypes) const
+{
+	for (const FMegaWaveEnemyEntry& Entry : Enemies)
+	{
+		if (UMegaEnemyData* Type = Entry.GetEnemyType())
+		{
+			OutTypes.AddUnique(Type);
+		}
+	}
+}
+
+int32 UMegaWaveData::GetNumEntriesWithoutType() const
+{
+	int32 Count = 0;
+	for (const FMegaWaveEnemyEntry& Entry : Enemies)
+	{
+		Count += Entry.IsUsable() ? 0 : 1;
+	}
+	return Count;
+}
+
+#if WITH_EDITOR
+EDataValidationResult UMegaWaveData::IsDataValid(FDataValidationContext& Context) const
+{
+	const EDataValidationResult Result = Super::IsDataValid(Context);
+	if (const int32 Unusable = GetNumEntriesWithoutType())
+	{
+		Context.AddWarning(FText::FromString(FString::Printf(
+			TEXT("%s: %d entrada(s) sin EnemyData; no aparecerán."), *GetName(), Unusable)));
+	}
+	return Result;
+}
+#endif

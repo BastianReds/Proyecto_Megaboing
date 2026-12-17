@@ -6,7 +6,13 @@
 #include "Combat/MegaHealthComponent.h"
 #include "Progression/MegaXPSubsystem.h"
 
+#include "Animation/AnimBlueprintGeneratedClass.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/Skeleton.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Materials/MaterialInterface.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -45,12 +51,35 @@ AMegaEnemy::AMegaEnemy()
 
 void AMegaEnemy::BeginPlay()
 {
+	// El arte (malla, Anim BP, cápsula) se aplica antes del BeginPlay del Blueprint (que corre dentro
+	// de Super::BeginPlay): así lo que guarde allí (AnimInstance, eventos de montaje...) ya es el definitivo.
+	// Los del pool, además, se quedan con el arte del tipo con el que los creó el pool aunque ese
+	// BeginPlay cambie EnemyData: así no se cuelan en el pool de un tipo con el arte de otro.
+	// Por lo mismo, lo que haya puesto el construction script no cuenta en los del pool
+	if (bPooled && PoolType)
+	{
+		EnemyData = PoolType;
+	}
+	ApplyEnemyVisuals();
+
 	Super::BeginPlay();
 
 	HealthComponent->OnDeath.AddDynamic(this, &AMegaEnemy::HandleDeath);
 	DefaultCapsuleCollision = GetCapsuleComponent()->GetCollisionEnabled();
-	ApplyEnemyData();
+	if (!bPooled && EnemyData && EnemyData != VisualsType)
+	{
+		// Colocado a mano y el BeginPlay del Blueprint cambió EnemyData: se respeta su elección
+		// (lo que ese BeginPlay guardó del arte anterior queda obsoleto: mejor asignar EnemyData en el nivel)
+		ApplyEnemyVisuals();
+	}
+	ApplyEnemyStats();
 	IgnoreCameraCollision();
+
+	// Los del pool lanzan "On Enemy Spawned" al salir del pool, no al crearse ocultos
+	if (!bPooled)
+	{
+		ReceiveEnemyActivated();
+	}
 }
 
 void AMegaEnemy::IgnoreCameraCollision()
@@ -66,6 +95,12 @@ void AMegaEnemy::IgnoreCameraCollision()
 
 void AMegaEnemy::ApplyEnemyData()
 {
+	ApplyEnemyVisuals();
+	ApplyEnemyStats();
+}
+
+void AMegaEnemy::ApplyEnemyStats()
+{
 	if (!EnemyData)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("%s: no tiene EnemyData asignado; se usan los valores por defecto."), *GetName());
@@ -77,20 +112,241 @@ void AMegaEnemy::ApplyEnemyData()
 	HealthComponent->InitializeHealth(EnemyData->MaxHealth * HealthMultiplier);
 }
 
+// Referencia blanda ya cargada; si no lo está (enemigo colocado a mano, tipo sin precargar), se carga ahora
+template <typename T>
+static T* GetOrLoadEnemyAsset(const TSoftObjectPtr<T>& Soft, const UMegaEnemyData* Data)
+{
+	if (Soft.IsNull())
+	{
+		return nullptr;
+	}
+	T* Asset = Soft.Get();
+	if (!Asset && !(Data && Data->IsMissingAsset(Soft.ToSoftObjectPath())))
+	{
+		UE_LOG(LogTemp, Log, TEXT("%s: '%s' no estaba precargado; se carga ahora."), *GetNameSafe(Data), *Soft.ToString());
+		Asset = Soft.LoadSynchronous();
+		if (!Asset && Data)
+		{
+			Data->MarkMissingAsset(Soft.ToSoftObjectPath());
+		}
+	}
+	return Asset;
+}
+
+void AMegaEnemy::ApplyEnemyVisuals()
+{
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	if (!EnemyData || !MeshComp)
+	{
+		return;
+	}
+
+	UCapsuleComponent* Capsule = GetCapsuleComponent();
+	const float OldScaledHalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+
+	// Ya tenía el arte de otro tipo: se vuelve antes al del Blueprint, para que lo que este tipo
+	// no define ("vacío = lo del Blueprint") no se quede con lo del tipo anterior
+	if (VisualsType)
+	{
+		ResetVisualsToClassDefaults();
+	}
+
+	// Cápsula: solo si el Data Asset la define; si no, la del Blueprint
+	const float OldHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();
+	if (EnemyData->bOverrideCapsule)
+	{
+		float Radius = 0.f;
+		float HalfHeight = 0.f;
+		EnemyData->GetOverrideCapsuleSize(Radius, HalfHeight);
+		Capsule->SetCapsuleSize(Radius, HalfHeight, true);
+	}
+	const float NewHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();
+
+	// La cápsula crece o encoge desde su centro: se mueve el actor para que la base siga donde estaba
+	// (un enemigo colocado a mano sobre el suelo no queda enterrado ni flotando). En los del pool
+	// no importa: al salir se teletransportan a un punto calculado con este mismo tamaño
+	const float HeightDelta = Capsule->GetScaledCapsuleHalfHeight() - OldScaledHalfHeight;
+	if (!FMath::IsNearlyZero(HeightDelta))
+	{
+		AddActorWorldOffset(GetActorUpVector() * HeightDelta, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+
+	// Malla (sin valor = la del Blueprint). Al cambiarla se quitan los materiales que el
+	// Blueprint había puesto para la malla anterior, para que no se cuelen en las ranuras nuevas
+	USkeletalMesh* NewMesh = GetOrLoadEnemyAsset(EnemyData->SkeletalMesh, EnemyData);
+	// Si es la misma malla del Blueprint se conservan sus materiales
+	if (NewMesh && NewMesh != MeshComp->GetSkeletalMeshAsset())
+	{
+		MeshComp->EmptyOverrideMaterials();
+		MeshComp->SetSkeletalMeshAsset(NewMesh);
+	}
+
+	// Anim BP (sin valor = el del Blueprint)
+	if (!EnemyData->AnimClass.IsNull())
+	{
+		const FSoftObjectPath AnimPath = EnemyData->AnimClass.ToSoftObjectPath();
+		UClass* AnimClass = EnemyData->AnimClass.Get();
+		if (!AnimClass && !EnemyData->IsMissingAsset(AnimPath))
+		{
+			UE_LOG(LogTemp, Log, TEXT("%s: Anim BP no precargado; se carga ahora."), *EnemyData->GetName());
+			AnimClass = EnemyData->AnimClass.LoadSynchronous();
+			if (!AnimClass)
+			{
+				// Roto (borrado o movido): no se reintenta en cada enemigo; se queda el del Blueprint
+				EnemyData->MarkMissingAsset(AnimPath);
+			}
+		}
+		if (AnimClass)
+		{
+			MeshComp->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+			MeshComp->SetAnimInstanceClass(AnimClass);
+		}
+	}
+
+	// Aviso (una vez por tipo) si el Anim BP es de otro esqueleto que la malla: el enemigo saldría en pose T
+	const UAnimBlueprintGeneratedClass* AnimBPClass = Cast<UAnimBlueprintGeneratedClass>(MeshComp->GetAnimClass());
+	const USkeletalMesh* FinalMesh = MeshComp->GetSkeletalMeshAsset();
+	if (AnimBPClass && FinalMesh && AnimBPClass->TargetSkeleton && FinalMesh->GetSkeleton()
+		&& AnimBPClass->TargetSkeleton != FinalMesh->GetSkeleton() && !EnemyData->bWarnedSkeletonMismatch)
+	{
+		EnemyData->bWarnedSkeletonMismatch = true;
+		UE_LOG(LogTemp, Warning, TEXT("%s: el Anim BP '%s' es del esqueleto '%s' pero la malla '%s' usa '%s'. Asigna AnimClass en el Data Asset."),
+			*EnemyData->GetName(), *AnimBPClass->GetName(), *AnimBPClass->TargetSkeleton->GetName(),
+			*FinalMesh->GetName(), *FinalMesh->GetSkeleton()->GetName());
+	}
+
+	// Materiales por ranura: se asignan los assets tal cual (sin instancias dinámicas)
+	for (int32 Slot = 0; Slot < EnemyData->Materials.Num(); ++Slot)
+	{
+		if (UMaterialInterface* Material = GetOrLoadEnemyAsset(EnemyData->Materials[Slot], EnemyData))
+		{
+			MeshComp->SetMaterial(Slot, Material);
+		}
+	}
+
+	// Posición, giro y escala de la malla
+	FVector MeshLocation = MeshComp->GetRelativeLocation();
+	FRotator MeshRotation = MeshComp->GetRelativeRotation();
+	if (EnemyData->bOverrideMeshTransform)
+	{
+		// Respecto a la base de la cápsula
+		MeshLocation = FVector(0.f, 0.f, -NewHalfHeight) + EnemyData->MeshOffset;
+		MeshRotation = EnemyData->MeshRotation;
+		MeshComp->SetRelativeScale3D(EnemyData->VisualScale);
+	}
+	else
+	{
+		// La del Blueprint, movida lo que haya cambiado la cápsula para que los pies sigan en el suelo
+		MeshLocation.Z += OldHalfHeight - NewHalfHeight;
+	}
+	MeshComp->SetRelativeLocationAndRotation(MeshLocation, MeshRotation);
+	// ACharacter guarda el offset inicial de la malla (suavizado de red, agacharse): se actualiza
+	CacheInitialMeshOffset(MeshLocation, MeshRotation);
+
+	ResetPrimitiveData();
+	VisualsType = EnemyData;
+}
+
+void AMegaEnemy::ResetVisualsToClassDefaults()
+{
+	const AMegaEnemy* Defaults = GetClass()->GetDefaultObject<AMegaEnemy>();
+	const USkeletalMeshComponent* DefaultMesh = Defaults ? Defaults->GetMesh() : nullptr;
+	const UCapsuleComponent* DefaultCapsule = Defaults ? Defaults->GetCapsuleComponent() : nullptr;
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	if (!DefaultMesh || !DefaultCapsule || !MeshComp)
+	{
+		return;
+	}
+
+	GetCapsuleComponent()->SetCapsuleSize(DefaultCapsule->GetUnscaledCapsuleRadius(),
+		DefaultCapsule->GetUnscaledCapsuleHalfHeight(), true);
+
+	if (MeshComp->GetSkeletalMeshAsset() != DefaultMesh->GetSkeletalMeshAsset())
+	{
+		MeshComp->SetSkeletalMeshAsset(DefaultMesh->GetSkeletalMeshAsset());
+	}
+	MeshComp->EmptyOverrideMaterials();
+	for (int32 Slot = 0; Slot < DefaultMesh->OverrideMaterials.Num(); ++Slot)
+	{
+		if (UMaterialInterface* Material = DefaultMesh->OverrideMaterials[Slot])
+		{
+			MeshComp->SetMaterial(Slot, Material);
+		}
+	}
+
+	MeshComp->SetAnimationMode(DefaultMesh->GetAnimationMode());
+	if (DefaultMesh->GetAnimationMode() == EAnimationMode::AnimationBlueprint
+		&& MeshComp->GetAnimClass() != DefaultMesh->AnimClass)
+	{
+		MeshComp->SetAnimInstanceClass(DefaultMesh->AnimClass);
+	}
+
+	MeshComp->SetRelativeLocationAndRotation(DefaultMesh->GetRelativeLocation(), DefaultMesh->GetRelativeRotation());
+	MeshComp->SetRelativeScale3D(DefaultMesh->GetRelativeScale3D());
+}
+
+void AMegaEnemy::ResetPrimitiveData()
+{
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	if (!MeshComp)
+	{
+		return;
+	}
+
+	GetWorldTimerManager().ClearTimer(HitFlashTimer);
+	if (HitFlashPrimitiveDataIndex >= 0)
+	{
+		MeshComp->SetCustomPrimitiveDataFloat(HitFlashPrimitiveDataIndex, 0.f);
+	}
+
+	if (TintPrimitiveDataIndex >= 0)
+	{
+		FLinearColor Tint = EnemyData ? EnemyData->TintColor : FLinearColor::White;
+		const float Variation = EnemyData ? EnemyData->TintBrightnessVariation : 0.f;
+		if (Variation > 0.f)
+		{
+			const float Brightness = 1.f + FMath::FRandRange(-Variation, Variation);
+			Tint = FLinearColor(Tint.R * Brightness, Tint.G * Brightness, Tint.B * Brightness, Tint.A);
+		}
+		MeshComp->SetCustomPrimitiveDataVector4(TintPrimitiveDataIndex, FVector4(Tint.R, Tint.G, Tint.B, Tint.A));
+	}
+}
+
+void AMegaEnemy::StartHitFlash()
+{
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	if (!MeshComp || HitFlashPrimitiveDataIndex < 0 || HitFlashDuration <= 0.f)
+	{
+		return;
+	}
+	MeshComp->SetCustomPrimitiveDataFloat(HitFlashPrimitiveDataIndex, 1.f);
+	GetWorldTimerManager().SetTimer(HitFlashTimer, this, &AMegaEnemy::EndHitFlash, HitFlashDuration, false);
+}
+
+void AMegaEnemy::EndHitFlash()
+{
+	if (USkeletalMeshComponent* MeshComp = GetMesh(); MeshComp && HitFlashPrimitiveDataIndex >= 0)
+	{
+		MeshComp->SetCustomPrimitiveDataFloat(HitFlashPrimitiveDataIndex, 0.f);
+	}
+}
+
 bool AMegaEnemy::IsDead() const
 {
 	return bInPool || HealthComponent->IsDead();
 }
 
-void AMegaEnemy::ActivateFromPool(const FVector& Location, const FRotator& Rotation, UMegaEnemyData* NewEnemyData,
-	float InHealthMultiplier, float InDamageMultiplier)
+void AMegaEnemy::ActivateFromPool(const FVector& Location, const FRotator& Rotation, float InHealthMultiplier, float InDamageMultiplier)
 {
 	GetWorldTimerManager().ClearTimer(ReturnToPoolTimer);
+	FallingTime = 0.f;
 
-	if (NewEnemyData)
+	// Sale del pool de su arte: si un Blueprint le cambió EnemyData, vuelve al tipo que se ve
+	if (VisualsType)
 	{
-		EnemyData = NewEnemyData;
+		EnemyData = VisualsType;
 	}
+
 	HealthMultiplier = FMath::Max(0.01f, InHealthMultiplier);
 	DamageMultiplier = FMath::Max(0.f, InDamageMultiplier);
 
@@ -126,8 +382,10 @@ void AMegaEnemy::ActivateFromPool(const FVector& Location, const FRotator& Rotat
 	MoveComp->SetDefaultMovementMode();
 	MoveComp->StopMovementImmediately();
 
-	// Vida (con multiplicador) y velocidad máxima del Data Asset
-	ApplyEnemyData();
+	// Vida (con multiplicador) y velocidad máxima del Data Asset. El arte no se toca:
+	// se asignó al crear el actor y el pool es por tipo
+	ApplyEnemyStats();
+	ResetPrimitiveData();
 	bInPool = false;
 
 	ReceiveEnemyActivated();
@@ -136,6 +394,7 @@ void AMegaEnemy::ActivateFromPool(const FVector& Location, const FRotator& Rotat
 void AMegaEnemy::DeactivateToPool()
 {
 	GetWorldTimerManager().ClearTimer(ReturnToPoolTimer);
+	GetWorldTimerManager().ClearTimer(HitFlashTimer);
 	bInPool = true;
 
 	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
@@ -175,6 +434,30 @@ void AMegaEnemy::ReturnToPool()
 	}
 }
 
+void AMegaEnemy::HandleFellOut()
+{
+	FallingTime = 0.f;
+	UE_LOG(LogTemp, Verbose, TEXT("%s: se salió del escenario; se retira."), *GetName());
+	if (bPooled)
+	{
+		ReturnToPool();
+	}
+	else
+	{
+		Destroy();
+	}
+}
+
+void AMegaEnemy::FellOutOfWorld(const UDamageType& DmgType)
+{
+	// Los guardados en el pool están lejos y quietos a propósito: no se tocan
+	if (bInPool)
+	{
+		return;
+	}
+	HandleFellOut();
+}
+
 void AMegaEnemy::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -182,6 +465,21 @@ void AMegaEnemy::Tick(float DeltaSeconds)
 	if (IsDead())
 	{
 		return;
+	}
+
+	// Caída sin fin (se salió del escenario): se retira para que no cuente como vivo para siempre
+	if (MaxFallTime > 0.f && GetCharacterMovement()->IsFalling())
+	{
+		FallingTime += DeltaSeconds;
+		if (FallingTime >= MaxFallTime)
+		{
+			HandleFellOut();
+			return;
+		}
+	}
+	else
+	{
+		FallingTime = 0.f;
 	}
 
 	if (!TargetPawn.IsValid())
@@ -208,7 +506,12 @@ float AMegaEnemy::ReceiveMegaDamage_Implementation(float Amount, AActor* DamageC
 	{
 		return 0.f;
 	}
-	return HealthComponent->ApplyDamage(Amount, DamageCauser);
+	const float Applied = HealthComponent->ApplyDamage(Amount, DamageCauser);
+	if (Applied > 0.f)
+	{
+		StartHitFlash();
+	}
+	return Applied;
 }
 
 float AMegaEnemy::GetContactDamage_Implementation() const
