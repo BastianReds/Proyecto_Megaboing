@@ -263,8 +263,9 @@ void AMegaEnemySpawner::Tick(float DeltaSeconds)
 			{
 				// Mejor uno lejano del mismo tipo: vuelve a su pool y sale de nuevo el mismo actor
 				ToRecycle = Pool->FindFarthestLivingEnemy(PlayerLocation, RecycleMinDistance, Type);
-				// De otro tipo solo si hay uno libre del tipo elegido (así no se crean actores en plena partida)
-				if (!ToRecycle && Pool->GetNumFree(Type) > 0)
+				// Si no, uno lejano de cualquier tipo. Si el pool del tipo elegido está vacío se creará
+				// un actor nuevo (un tirón puntual), pero así ningún tipo se queda sin salir nunca
+				if (!ToRecycle)
 				{
 					ToRecycle = Pool->FindFarthestLivingEnemy(PlayerLocation, RecycleMinDistance);
 				}

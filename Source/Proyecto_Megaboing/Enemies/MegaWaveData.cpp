@@ -7,7 +7,9 @@
 #include "Curves/CurveFloat.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/DataValidation.h"
 #include "UObject/LinkerLoad.h"
+#include "UObject/ObjectSaveContext.h"
 
 // CDO de la clase antigua con sus propiedades ya cargadas. Durante el PostLoad de la oleada
 // (sobre todo con carga asíncrona) puede que el CDO del Blueprint aún no se haya serializado
@@ -158,6 +160,8 @@ void UMegaWaveData::PostLoad()
 		{
 			continue;
 		}
+		// El asset en disco sigue en el formato antiguo hasta que se guarde
+		bPendingMigrationSave = true;
 
 		// Sin tipo: el EnemyData que tenía asignado el Blueprint
 		bool bTypeFromBlueprint = false;
@@ -191,6 +195,7 @@ void UMegaWaveData::PostLoad()
 		{
 			// La clase pasa al Data Asset
 			Entry.EnemyData->EnemyClass = OldClass;
+			Entry.EnemyData->bPendingMigrationSave = true;
 			ChangedTypes.AddUnique(Entry.EnemyData.Get());
 			UE_LOG(LogTemp, Warning, TEXT("%s: migrado EnemyClass = %s desde la entrada %d de %s. Guarda ambos assets."),
 				*Entry.EnemyData->GetName(), *OldClass->GetName(), Index, *GetName());
@@ -248,3 +253,77 @@ void UMegaWaveData::PostLoad()
 	}
 #endif
 }
+
+int32 UMegaWaveData::GetNumUnresolvedLegacyEntries() const
+{
+	int32 Count = 0;
+	for (const FMegaWaveEnemyEntry& Entry : Enemies)
+	{
+		if (Entry.EnemyClass_DEPRECATED)
+		{
+			++Count;
+		}
+	}
+	return Count;
+}
+
+void UMegaWaveData::PreSave(FObjectPreSaveContext SaveContext)
+{
+	Super::PreSave(SaveContext);
+
+	if (SaveContext.IsCooking())
+	{
+		if (bPendingMigrationSave)
+		{
+			UE_LOG(LogTemp, Error, TEXT("%s: está en el formato antiguo de oleadas y la migración no se ha guardado; el juego empaquetado podría perder el Blueprint de sus enemigos. Abre el editor, haz Save All y vuelve a cocinar."),
+				*GetName());
+		}
+		return;
+	}
+
+	// Guardado en el editor: la clase migrada vive en los Data Assets, que hay que guardar también
+	for (const FMegaWaveEnemyEntry& Entry : Enemies)
+	{
+		if (Entry.EnemyData && Entry.EnemyData->bPendingMigrationSave)
+		{
+			UE_LOG(LogTemp, Error, TEXT("%s: guarda también %s; si no, perderá el EnemyClass migrado de esta oleada."),
+				*GetName(), *Entry.EnemyData->GetName());
+		}
+	}
+}
+
+void UMegaWaveData::PostSaveRoot(FObjectPostSaveRootContext SaveContext)
+{
+	Super::PostSaveRoot(SaveContext);
+	// Guardada sin entradas pendientes: lo que hay en disco ya es el formato nuevo
+	if (!SaveContext.IsCooking() && SaveContext.SaveSucceeded() && GetNumUnresolvedLegacyEntries() == 0)
+	{
+		bPendingMigrationSave = false;
+	}
+}
+
+#if WITH_EDITOR
+EDataValidationResult UMegaWaveData::IsDataValid(FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = Super::IsDataValid(Context);
+
+	if (bPendingMigrationSave)
+	{
+		Context.AddError(FText::FromString(FString::Printf(
+			TEXT("%s: migrada del formato antiguo pero sin guardar. Guarda la oleada y sus Data Assets antes de empaquetar."), *GetName())));
+		Result = EDataValidationResult::Invalid;
+	}
+	if (const int32 Unresolved = GetNumUnresolvedLegacyEntries())
+	{
+		Context.AddError(FText::FromString(FString::Printf(
+			TEXT("%s: %d entrada(s) antiguas sin Data Asset válido (mira el Output Log). Crea y asigna su Data Asset."), *GetName(), Unresolved)));
+		Result = EDataValidationResult::Invalid;
+	}
+	if (const int32 Unusable = GetNumEntriesWithoutType())
+	{
+		Context.AddWarning(FText::FromString(FString::Printf(
+			TEXT("%s: %d entrada(s) sin tipo de enemigo; no aparecerán."), *GetName(), Unusable)));
+	}
+	return Result;
+}
+#endif

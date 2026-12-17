@@ -149,11 +149,17 @@ void AMegaEnemy::ApplyEnemyVisuals()
 	// Anim BP (sin valor = el del Blueprint)
 	if (!EnemyData->AnimClass.IsNull())
 	{
+		const FSoftObjectPath AnimPath = EnemyData->AnimClass.ToSoftObjectPath();
 		UClass* AnimClass = EnemyData->AnimClass.Get();
-		if (!AnimClass)
+		if (!AnimClass && !EnemyData->IsMissingAsset(AnimPath))
 		{
 			UE_LOG(LogTemp, Log, TEXT("%s: Anim BP no precargado; se carga ahora."), *EnemyData->GetName());
 			AnimClass = EnemyData->AnimClass.LoadSynchronous();
+			if (!AnimClass)
+			{
+				// Roto (borrado o movido): no se reintenta en cada enemigo; se queda el del Blueprint
+				EnemyData->MarkMissingAsset(AnimPath);
+			}
 		}
 		if (AnimClass)
 		{

@@ -123,7 +123,21 @@ public:
 	// Migra las entradas antiguas (Blueprint en la entrada) al nuevo formato (clase en el Data Asset)
 	virtual void PostLoad() override;
 
+	// Si la oleada se cargó en el formato antiguo y no se ha vuelto a guardar, cocinarla da error
+	// (la migración solo existe en memoria y el juego empaquetado podría perderla)
+	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+	virtual void PostSaveRoot(FObjectPostSaveRootContext SaveContext) override;
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+#endif
+
 private:
+	// Se cargó con entradas antiguas y la migración aún no está guardada. No se guarda
+	bool bPendingMigrationSave = false;
+
+	// Entradas que aún conservan el Blueprint antiguo (conflicto o sin Data Asset)
+	int32 GetNumUnresolvedLegacyEntries() const;
+
 	// Tipo provisional (solo en memoria) para una entrada antigua sin ningún EnemyData
 	UMegaEnemyData* CreateFallbackType(UClass* OldClass);
 };
