@@ -205,9 +205,10 @@ void UMegaEnemyPoolSubsystem::ReleaseEnemy(AMegaEnemy* Enemy)
 
 	ActiveEnemies.RemoveSwap(Enemy, EAllowShrinking::No);
 
-	// Sin tipo, o de otra clase que la que crea su tipo (p. ej. uno colocado a mano con otro
+	// Vuelve al pool del tipo cuyo arte lleva (no EnemyData, que un Blueprint puede haber cambiado).
+	// Sin arte aplicado, o de otra clase que la que crea su tipo (p. ej. uno colocado a mano con otro
 	// Blueprint): no se puede reutilizar sin mezclar arte distinto en el mismo pool
-	UMegaEnemyData* Type = Enemy->GetEnemyData();
+	UMegaEnemyData* Type = Enemy->GetVisualsType();
 	if (!Type || Enemy->GetClass() != Type->GetEnemyClassToSpawn())
 	{
 		Enemy->Destroy();
@@ -279,7 +280,7 @@ int32 UMegaEnemyPoolSubsystem::CountActiveOfType(const UMegaEnemyData* Type) con
 	int32 Count = 0;
 	for (const AMegaEnemy* Enemy : ActiveEnemies)
 	{
-		Count += (IsValid(Enemy) && Enemy->GetEnemyData() == Type) ? 1 : 0;
+		Count += (IsValid(Enemy) && Enemy->GetVisualsType() == Type) ? 1 : 0;
 	}
 	return Count;
 }
@@ -292,7 +293,7 @@ AMegaEnemy* UMegaEnemyPoolSubsystem::FindFarthestLivingEnemy(const FVector& Orig
 	double BestDistSq = FMath::Square((double)FMath::Max(0.f, MinDistance));
 	for (AMegaEnemy* Enemy : ActiveEnemies)
 	{
-		if (Enemy->IsDead() || (OnlyType && Enemy->GetEnemyData() != OnlyType))
+		if (Enemy->IsDead() || (OnlyType && Enemy->GetVisualsType() != OnlyType))
 		{
 			continue;
 		}

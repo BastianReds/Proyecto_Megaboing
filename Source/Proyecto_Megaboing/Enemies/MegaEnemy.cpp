@@ -209,6 +209,7 @@ void AMegaEnemy::ApplyEnemyVisuals()
 	CacheInitialMeshOffset(MeshLocation, MeshRotation);
 
 	ResetPrimitiveData();
+	VisualsType = EnemyData;
 }
 
 void AMegaEnemy::ResetPrimitiveData()
@@ -265,6 +266,12 @@ bool AMegaEnemy::IsDead() const
 void AMegaEnemy::ActivateFromPool(const FVector& Location, const FRotator& Rotation, float InHealthMultiplier, float InDamageMultiplier)
 {
 	GetWorldTimerManager().ClearTimer(ReturnToPoolTimer);
+
+	// Sale del pool de su arte: si un Blueprint le cambió EnemyData, vuelve al tipo que se ve
+	if (VisualsType)
+	{
+		EnemyData = VisualsType;
+	}
 
 	HealthMultiplier = FMath::Max(0.01f, InHealthMultiplier);
 	DamageMultiplier = FMath::Max(0.f, InDamageMultiplier);

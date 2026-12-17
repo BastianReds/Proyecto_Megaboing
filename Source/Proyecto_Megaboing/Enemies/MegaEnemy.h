@@ -48,6 +48,10 @@ public:
 	// Lo marca como gestionado por el pool: al morir vuelve al pool en vez de destruirse
 	void MarkAsPooled() { bPooled = true; }
 
+	// Tipo cuyo arte (malla, materiales, cápsula) lleva este actor. El pool lo usa para devolverlo
+	// a su pool aunque un Blueprint cambie EnemyData después. nullptr = aún no se ha aplicado
+	UMegaEnemyData* GetVisualsType() const { return VisualsType; }
+
 	// Fija su tipo antes de terminar de crearlo (spawn diferido). El tipo no cambia después
 	void SetEnemyDataBeforeSpawn(UMegaEnemyData* InEnemyData) { EnemyData = InEnemyData; }
 
@@ -144,6 +148,10 @@ private:
 
 	// Tras la animación de muerte, vuelve al pool
 	void ReturnToPool();
+
+	// Tipo con el que se aplicó el arte (ver GetVisualsType)
+	UPROPERTY(Transient)
+	TObjectPtr<UMegaEnemyData> VisualsType;
 
 	bool bPooled = false;
 	bool bInPool = false;
