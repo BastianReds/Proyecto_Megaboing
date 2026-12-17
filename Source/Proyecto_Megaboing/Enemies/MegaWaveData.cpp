@@ -2,7 +2,9 @@
 #include "MegaEnemy.h"
 #include "MegaEnemyData.h"
 
+#include "Containers/Ticker.h"
 #include "Curves/CurveFloat.h"
+#include "Misc/CoreMisc.h"
 
 static float EvaluateCurveOr(const UCurveFloat* Curve, float Time, float Fallback)
 {
@@ -34,7 +36,7 @@ const FMegaWaveEnemyEntry* UMegaWaveData::PickEnemy(float TimeSeconds) const
 	float TotalWeight = 0.f;
 	for (const FMegaWaveEnemyEntry& Entry : Enemies)
 	{
-		if (Entry.EnemyData && Entry.SpawnWeight > 0.f && TimeSeconds >= Entry.StartTime)
+		if (Entry.IsUsable() && Entry.SpawnWeight > 0.f && TimeSeconds >= Entry.StartTime)
 		{
 			TotalWeight += Entry.SpawnWeight;
 		}
@@ -48,7 +50,7 @@ const FMegaWaveEnemyEntry* UMegaWaveData::PickEnemy(float TimeSeconds) const
 	const FMegaWaveEnemyEntry* LastValid = nullptr;
 	for (const FMegaWaveEnemyEntry& Entry : Enemies)
 	{
-		if (Entry.EnemyData && Entry.SpawnWeight > 0.f && TimeSeconds >= Entry.StartTime)
+		if (Entry.IsUsable() && Entry.SpawnWeight > 0.f && TimeSeconds >= Entry.StartTime)
 		{
 			LastValid = &Entry;
 			Roll -= Entry.SpawnWeight;
@@ -66,7 +68,7 @@ void UMegaWaveData::GetEnemyTypes(TArray<UMegaEnemyData*>& OutTypes) const
 {
 	for (const FMegaWaveEnemyEntry& Entry : Enemies)
 	{
-		if (Entry.EnemyData)
+		if (Entry.IsUsable())
 		{
 			OutTypes.AddUnique(Entry.EnemyData);
 		}
@@ -78,7 +80,7 @@ int32 UMegaWaveData::GetNumEntriesWithoutType() const
 	int32 Count = 0;
 	for (const FMegaWaveEnemyEntry& Entry : Enemies)
 	{
-		Count += Entry.EnemyData ? 0 : 1;
+		Count += Entry.IsUsable() ? 0 : 1;
 	}
 	return Count;
 }
@@ -88,11 +90,17 @@ void UMegaWaveData::PostLoad()
 	Super::PostLoad();
 
 	// Antes la entrada tenía el Blueprint (EnemyClass) y un EnemyData opcional; ahora el tipo
-	// (EnemyData) es obligatorio y la clase va dentro de él. Se migra en memoria al cargar:
-	// las oleadas viejas siguen funcionando aunque no se vuelvan a guardar los assets
+	// (EnemyData) es obligatorio y la clase va dentro de él. Se migra al cargar y, en el editor,
+	// se marcan los assets como modificados para que se guarden (si no, la migración se pierde)
+	TArray<TWeakObjectPtr<UMegaEnemyData>> ChangedTypes;
+	bool bWaveChanged = false;
+	bool bAnyConflict = false;
+
 	for (int32 Index = 0; Index < Enemies.Num(); ++Index)
 	{
 		FMegaWaveEnemyEntry& Entry = Enemies[Index];
+		Entry.bMigrationConflict = false;
+
 		UClass* OldClass = Entry.EnemyClass_DEPRECATED.Get();
 		if (!OldClass)
 		{
@@ -100,41 +108,82 @@ void UMegaWaveData::PostLoad()
 		}
 
 		// Sin tipo: el EnemyData que tenía asignado el Blueprint
+		bool bTypeFromBlueprint = false;
 		if (!Entry.EnemyData)
 		{
 			if (const AMegaEnemy* Defaults = OldClass->GetDefaultObject<AMegaEnemy>())
 			{
 				Entry.EnemyData = Defaults->GetEnemyData();
-			}
-			if (Entry.EnemyData)
-			{
-				UE_LOG(LogTemp, Warning, TEXT("%s: entrada %d migrada a EnemyData = %s (el de %s). Guarda este asset."),
-					*GetName(), Index, *Entry.EnemyData->GetName(), *OldClass->GetName());
+				bTypeFromBlueprint = Entry.EnemyData != nullptr;
 			}
 		}
-
 		if (!Entry.EnemyData)
 		{
+			UE_LOG(LogTemp, Error, TEXT("%s: la entrada %d usaba %s, que no tiene EnemyData. Crea un Data Asset para él (EnemyClass = %s) y asígnalo a la entrada."),
+				*GetName(), Index, *OldClass->GetName(), *OldClass->GetName());
 			continue;
 		}
 		Entry.EnemyData->ConditionalPostLoad();
 
-		// La clase pasa al Data Asset si él no tiene ninguna
+		const FSoftObjectPath OldClassPath(OldClass);
 		if (Entry.EnemyData->EnemyClass.IsNull())
 		{
+			// La clase pasa al Data Asset
 			Entry.EnemyData->EnemyClass = OldClass;
-			UE_LOG(LogTemp, Warning, TEXT("%s: EnemyClass = %s copiado desde la oleada %s. Abre y guarda el Data Asset para conservarlo."),
-				*Entry.EnemyData->GetName(), *OldClass->GetName(), *GetName());
+			ChangedTypes.AddUnique(Entry.EnemyData.Get());
+			bWaveChanged |= bTypeFromBlueprint;
+			UE_LOG(LogTemp, Warning, TEXT("%s: migrado EnemyClass = %s desde la entrada %d de %s. Guarda ambos assets."),
+				*Entry.EnemyData->GetName(), *OldClass->GetName(), Index, *GetName());
 		}
-		else if (Entry.EnemyData->EnemyClass.ToSoftObjectPath() != FSoftObjectPath(OldClass))
+		else if (Entry.EnemyData->EnemyClass.ToSoftObjectPath() != OldClassPath)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("%s: la entrada %d usaba %s, pero %s ya tiene EnemyClass = %s; se usa el del Data Asset."),
-				*GetName(), Index, *OldClass->GetName(), *Entry.EnemyData->GetName(), *Entry.EnemyData->EnemyClass.ToString());
+			// El Data Asset ya es de otro Blueprint (guardado antes o migrado desde otra entrada):
+			// no se fusionan dos Blueprints en un tipo. La entrada no se usa hasta que tenga su propio Data Asset
+			UE_LOG(LogTemp, Error, TEXT("%s: la entrada %d usaba %s, pero su tipo %s ya es de %s. Esa entrada NO aparecerá: crea un Data Asset para %s (EnemyClass = %s) y asígnalo a la entrada."),
+				*GetName(), Index, *OldClass->GetName(), *Entry.EnemyData->GetName(), *Entry.EnemyData->EnemyClass.ToString(),
+				*OldClass->GetName(), *OldClass->GetName());
+			Entry.bMigrationConflict = true;
+			bAnyConflict = true;
+			if (bTypeFromBlueprint)
+			{
+				// Se deshace: si se guarda la oleada, la entrada queda vacía en vez de con el tipo equivocado
+				Entry.EnemyData = nullptr;
+			}
+		}
+		else
+		{
+			bWaveChanged |= bTypeFromBlueprint;
 		}
 	}
 
-	if (const int32 Empty = GetNumEntriesWithoutType())
+	if (const int32 Unusable = GetNumEntriesWithoutType())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("%s: %d entrada(s) sin EnemyData; no aparecerán. Asigna su tipo de enemigo."), *GetName(), Empty);
+		UE_LOG(LogTemp, Warning, TEXT("%s: %d entrada(s) sin tipo de enemigo utilizable; no aparecerán."), *GetName(), Unusable);
 	}
+
+#if WITH_EDITOR
+	// Durante la carga el editor ignora MarkPackageDirty: se hace en el siguiente tick.
+	// Con conflictos la oleada no se marca, para no invitar a guardarla antes de resolverlos
+	const bool bMarkWave = bWaveChanged && !bAnyConflict;
+	if (GIsEditor && !IsRunningCommandlet() && (bMarkWave || ChangedTypes.Num() > 0))
+	{
+		TWeakObjectPtr<UMegaWaveData> WeakWave(this);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+			[WeakWave, bMarkWave, ChangedTypes](float) -> bool
+			{
+				for (const TWeakObjectPtr<UMegaEnemyData>& Type : ChangedTypes)
+				{
+					if (Type.IsValid())
+					{
+						Type->MarkPackageDirty();
+					}
+				}
+				if (bMarkWave && WeakWave.IsValid())
+				{
+					WeakWave->MarkPackageDirty();
+				}
+				return false; // una sola vez
+			}));
+	}
+#endif
 }

@@ -33,6 +33,14 @@ struct FMegaWaveEnemyEntry
 	// Antiguo "EnemyClass" (ahora va en UMegaEnemyData). Solo se lee para migrar assets viejos; no se guarda
 	UPROPERTY()
 	TSubclassOf<AMegaEnemy> EnemyClass_DEPRECATED;
+
+	// La migración no pudo resolver esta entrada (su Blueprint antiguo no coincide con el del Data Asset).
+	// No se usa hasta que tenga un Data Asset propio. No se guarda
+	UPROPERTY(Transient, VisibleAnywhere, Category = "Oleada")
+	bool bMigrationConflict = false;
+
+	// Se puede usar para aparecer: tiene tipo y no tiene conflicto de migración
+	bool IsUsable() const { return EnemyData != nullptr && !bMigrationConflict; }
 };
 
 /**
@@ -95,7 +103,7 @@ public:
 	// Tipos de enemigo distintos que usa esta configuración (para precargarlos)
 	void GetEnemyTypes(TArray<UMegaEnemyData*>& OutTypes) const;
 
-	// Entradas sin EnemyData (no aparecerán nunca)
+	// Entradas que no aparecerán nunca (sin EnemyData o con conflicto de migración)
 	int32 GetNumEntriesWithoutType() const;
 
 	// Migra las entradas antiguas (Blueprint en la entrada) al nuevo formato (clase en el Data Asset)

@@ -98,7 +98,7 @@ void AMegaEnemySpawner::PrewarmPool()
 	TMap<UMegaEnemyData*, int32> CountPerType;
 	for (const FMegaWaveEnemyEntry& Entry : WaveData->Enemies)
 	{
-		if (Entry.EnemyData && Entry.PrewarmCount > 0)
+		if (Entry.IsUsable() && Entry.PrewarmCount > 0)
 		{
 			CountPerType.FindOrAdd(Entry.EnemyData) += Entry.PrewarmCount;
 		}
