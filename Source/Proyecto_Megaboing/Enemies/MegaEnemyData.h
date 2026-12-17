@@ -135,4 +135,11 @@ public:
 
 	// Para avisar una sola vez por tipo de un Anim BP de otro esqueleto
 	mutable bool bWarnedSkeletonMismatch = false;
+
+	// Referencias rotas (asset borrado o movido): se intentan cargar una sola vez y luego se ignoran
+	bool IsMissingAsset(const FSoftObjectPath& Path) const { return MissingAssetPaths.Contains(Path); }
+	void MarkMissingAsset(const FSoftObjectPath& Path) const;
+
+private:
+	mutable TSet<FSoftObjectPath> MissingAssetPaths;
 };

@@ -104,10 +104,14 @@ static T* GetOrLoadEnemyAsset(const TSoftObjectPtr<T>& Soft, const UMegaEnemyDat
 		return nullptr;
 	}
 	T* Asset = Soft.Get();
-	if (!Asset)
+	if (!Asset && !(Data && Data->IsMissingAsset(Soft.ToSoftObjectPath())))
 	{
 		UE_LOG(LogTemp, Log, TEXT("%s: '%s' no estaba precargado; se carga ahora."), *GetNameSafe(Data), *Soft.ToString());
 		Asset = Soft.LoadSynchronous();
+		if (!Asset && Data)
+		{
+			Data->MarkMissingAsset(Soft.ToSoftObjectPath());
+		}
 	}
 	return Asset;
 }
@@ -135,7 +139,8 @@ void AMegaEnemy::ApplyEnemyVisuals()
 	// Malla (sin valor = la del Blueprint). Al cambiarla se quitan los materiales que el
 	// Blueprint había puesto para la malla anterior, para que no se cuelen en las ranuras nuevas
 	USkeletalMesh* NewMesh = GetOrLoadEnemyAsset(EnemyData->SkeletalMesh, EnemyData);
-	if (NewMesh)
+	// Si es la misma malla del Blueprint se conservan sus materiales
+	if (NewMesh && NewMesh != MeshComp->GetSkeletalMeshAsset())
 	{
 		MeshComp->EmptyOverrideMaterials();
 		MeshComp->SetSkeletalMeshAsset(NewMesh);

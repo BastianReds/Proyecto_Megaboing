@@ -71,12 +71,42 @@ bool UMegaEnemyPoolSubsystem::PreloadEnemyTypes(const TArray<UMegaEnemyData*>& T
 		return true;
 	}
 
+	// Al terminar, lo que no se pudo cargar (asset borrado o movido) se marca como roto en su tipo:
+	// así no se reintenta con cargas síncronas en cada aparición
+	TArray<TWeakObjectPtr<const UMegaEnemyData>> WeakTypes;
+	for (const UMegaEnemyData* Type : Types)
+	{
+		if (Type)
+		{
+			WeakTypes.Add(Type);
+		}
+	}
+	FStreamableDelegate OnDone = FStreamableDelegate::CreateLambda([WeakTypes, OnLoaded]()
+	{
+		for (const TWeakObjectPtr<const UMegaEnemyData>& WeakType : WeakTypes)
+		{
+			if (const UMegaEnemyData* Type = WeakType.Get())
+			{
+				TArray<FSoftObjectPath> Paths;
+				Type->GetSoftAssetPaths(Paths);
+				for (const FSoftObjectPath& Path : Paths)
+				{
+					if (!Path.ResolveObject())
+					{
+						Type->MarkMissingAsset(Path);
+					}
+				}
+			}
+		}
+		OnLoaded.ExecuteIfBound();
+	});
+
 	TSharedPtr<FStreamableHandle> Handle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
-		ToLoad, OnLoaded, FStreamableManager::AsyncLoadHighPriority);
+		ToLoad, OnDone, FStreamableManager::AsyncLoadHighPriority);
 	if (!Handle.IsValid())
 	{
 		// No se pudo pedir la carga (rutas inválidas): se sigue igualmente; el enemigo usará lo del Blueprint
-		OnLoaded.ExecuteIfBound();
+		OnDone.ExecuteIfBound();
 		return true;
 	}
 

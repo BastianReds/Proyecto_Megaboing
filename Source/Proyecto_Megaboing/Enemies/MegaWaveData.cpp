@@ -7,6 +7,31 @@
 #include "Curves/CurveFloat.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Misc/CoreMisc.h"
+#include "UObject/LinkerLoad.h"
+
+// CDO de la clase antigua con sus propiedades ya cargadas. Durante el PostLoad de la oleada
+// (sobre todo con carga asíncrona) puede que el CDO del Blueprint aún no se haya serializado
+static const AMegaEnemy* GetLoadedEnemyDefaults(UClass* EnemyClass)
+{
+	if (!EnemyClass)
+	{
+		return nullptr;
+	}
+	EnemyClass->ConditionalPostLoad();
+	AMegaEnemy* Defaults = EnemyClass->GetDefaultObject<AMegaEnemy>();
+	if (Defaults)
+	{
+		if (Defaults->HasAnyFlags(RF_NeedLoad))
+		{
+			if (FLinkerLoad* Linker = Defaults->GetLinker())
+			{
+				Linker->Preload(Defaults);
+			}
+		}
+		Defaults->ConditionalPostLoad();
+	}
+	return Defaults;
+}
 
 static float EvaluateCurveOr(const UCurveFloat* Curve, float Time, float Fallback)
 {
@@ -95,7 +120,7 @@ UMegaEnemyData* UMegaWaveData::CreateFallbackType(UClass* OldClass)
 	Fallback->EnemyClass = OldClass;
 	Fallback->ContactDamage = 0.f;
 	Fallback->XPValue = 0.f;
-	if (const AMegaEnemy* Defaults = OldClass->GetDefaultObject<AMegaEnemy>())
+	if (const AMegaEnemy* Defaults = GetLoadedEnemyDefaults(OldClass))
 	{
 		if (const UMegaHealthComponent* Health = Defaults->GetHealthComponent())
 		{
@@ -138,7 +163,7 @@ void UMegaWaveData::PostLoad()
 		bool bTypeFromBlueprint = false;
 		if (!Entry.EnemyData)
 		{
-			if (const AMegaEnemy* Defaults = OldClass->GetDefaultObject<AMegaEnemy>())
+			if (const AMegaEnemy* Defaults = GetLoadedEnemyDefaults(OldClass))
 			{
 				Entry.EnemyData = Defaults->GetEnemyData();
 				bTypeFromBlueprint = Entry.EnemyData != nullptr;

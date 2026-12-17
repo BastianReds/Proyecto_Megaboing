@@ -211,8 +211,9 @@ void AMegaEnemySpawner::Tick(float DeltaSeconds)
 		}
 	}
 
-	// WaveData cambiada en plena partida (p. ej. desde Blueprint): pausa hasta precargar sus tipos
-	if (bRunning && WaveData != RequestedWaveData)
+	// WaveData cambiada en plena partida (p. ej. desde Blueprint): pausa hasta precargar sus tipos.
+	// Si se vacía (nullptr) no se pausa: el Tick sigue vivo y espera sin generar, como antes
+	if (bRunning && WaveData && WaveData != RequestedWaveData)
 	{
 		bRunning = false;
 		bStartWhenLoaded = true;

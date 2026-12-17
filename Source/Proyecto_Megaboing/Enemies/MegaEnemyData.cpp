@@ -31,7 +31,8 @@ bool UMegaEnemyData::AreAssetsLoaded() const
 	GetSoftAssetPaths(Paths);
 	for (const FSoftObjectPath& Path : Paths)
 	{
-		if (!Path.ResolveObject())
+		// Una referencia rota no se cargará nunca: no bloquea el tipo (se usa lo del Blueprint)
+		if (!Path.ResolveObject() && !IsMissingAsset(Path))
 		{
 			return false;
 		}
@@ -62,11 +63,26 @@ UClass* UMegaEnemyData::GetEnemyClassToSpawn() const
 	}
 
 	UClass* Class = EnemyClass.Get();
-	if (!Class)
+	if (!Class && !IsMissingAsset(EnemyClass.ToSoftObjectPath()))
 	{
 		// No debería pasar: el spawner precarga el tipo antes de usarlo
 		UE_LOG(LogTemp, Warning, TEXT("%s: EnemyClass no estaba precargada; se carga ahora (puede dar un tirón)."), *GetName());
 		Class = EnemyClass.LoadSynchronous();
+		if (!Class)
+		{
+			MarkMissingAsset(EnemyClass.ToSoftObjectPath());
+		}
 	}
 	return Class ? Class : AMegaEnemy::StaticClass();
+}
+
+void UMegaEnemyData::MarkMissingAsset(const FSoftObjectPath& Path) const
+{
+	bool bAlreadyMissing = false;
+	MissingAssetPaths.Add(Path, &bAlreadyMissing);
+	if (!bAlreadyMissing)
+	{
+		UE_LOG(LogTemp, Error, TEXT("%s: no se encuentra '%s' (¿borrado o movido?). Se usa lo del Blueprint/AMegaEnemy; corrige la referencia en el Data Asset."),
+			*GetName(), *Path.ToString());
+	}
 }
