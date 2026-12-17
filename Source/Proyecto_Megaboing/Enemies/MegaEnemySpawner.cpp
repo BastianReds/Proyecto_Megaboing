@@ -283,6 +283,13 @@ void AMegaEnemySpawner::Tick(float DeltaSeconds)
 		}
 
 		UMegaEnemyData* Type = Entry->GetEnemyType();
+		if (!Pool->CanSpawnType(Type))
+		{
+			// Tipo mal configurado (ya avisado una vez en el log): se pierde esta aparición sin crear nada
+			--Budget;
+			SpawnAccumulator -= 1.f;
+			continue;
+		}
 
 		// Con el máximo alcanzado: reciclar el más lejano o esperar
 		AMegaEnemy* ToRecycle = nullptr;

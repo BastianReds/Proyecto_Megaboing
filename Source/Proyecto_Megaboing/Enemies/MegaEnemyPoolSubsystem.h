@@ -52,6 +52,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Mega|Oleadas")
 	bool IsTypeReady(const UMegaEnemyData* Type) const;
 
+	// false si el pool ya intentó crear ese tipo y no pudo por su configuración (clase abstracta,
+	// BeginPlay que le aplica otro tipo...): no se reintenta en lo que queda de partida
+	UFUNCTION(BlueprintPure, Category = "Mega|Oleadas")
+	bool CanSpawnType(const UMegaEnemyData* Type) const { return Type && !FailedTypes.Contains(const_cast<UMegaEnemyData*>(Type)); }
+
 	// ---------- Pool ----------
 
 	// Saca un enemigo de ese tipo del pool (o crea uno), lo coloca y lo reinicia
@@ -117,6 +122,10 @@ private:
 	// Enemigos del pool que están en escena
 	UPROPERTY()
 	TArray<TObjectPtr<AMegaEnemy>> ActiveEnemies;
+
+	// Tipos que no se pudieron crear por su configuración (ver CanSpawnType)
+	UPROPERTY()
+	TSet<TObjectPtr<UMegaEnemyData>> FailedTypes;
 
 	// Mantienen cargado el arte precargado mientras dure el mundo
 	TArray<TSharedPtr<FStreamableHandle>> LoadHandles;

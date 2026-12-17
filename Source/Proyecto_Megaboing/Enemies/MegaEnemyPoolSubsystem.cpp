@@ -38,6 +38,7 @@ void UMegaEnemyPoolSubsystem::Deinitialize()
 {
 	Pools.Reset();
 	ActiveEnemies.Reset();
+	FailedTypes.Reset();
 	for (const TSharedPtr<FStreamableHandle>& Handle : LoadHandles)
 	{
 		if (Handle.IsValid())
@@ -141,10 +142,17 @@ AMegaEnemy* UMegaEnemyPoolSubsystem::SpawnPooledEnemy(UMegaEnemyData* Type)
 		return nullptr;
 	}
 
+	// Ya falló antes por su configuración: no se reintenta (cada intento crea y destruye un actor entero)
+	if (FailedTypes.Contains(Type))
+	{
+		return nullptr;
+	}
+
 	UClass* EnemyClass = Type->GetEnemyClassToSpawn();
 	if (!EnemyClass || EnemyClass->HasAnyClassFlags(CLASS_Abstract))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("%s: EnemyClass no se puede crear (¿abstracta?)."), *Type->GetName());
+		UE_LOG(LogTemp, Error, TEXT("%s: EnemyClass no se puede crear (¿abstracta?). Este tipo no aparecerá en esta partida."), *Type->GetName());
+		FailedTypes.Add(Type);
 		return nullptr;
 	}
 
@@ -161,12 +169,19 @@ AMegaEnemy* UMegaEnemyPoolSubsystem::SpawnPooledEnemy(UMegaEnemyData* Type)
 	Enemy->MarkAsPooled();
 	Enemy->FinishSpawning(SpawnTransform);
 
+	// Su BeginPlay (o algo durante la creación) lo destruyó: no se entrega como enemigo vivo
+	if (!IsValid(Enemy))
+	{
+		return nullptr;
+	}
+
 	// Si su BeginPlay le aplicó el arte de otro tipo (p. ej. llamando a ApplyEnemyData), no puede
 	// ir al pool de este: se mezclaría arte distinto en el mismo pool
 	if (Enemy->GetVisualsType() != Type)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("%s: el BeginPlay de '%s' le aplicó el arte de '%s'; no se puede usar en el pool de este tipo."),
+		UE_LOG(LogTemp, Error, TEXT("%s: el BeginPlay de '%s' le aplicó el arte de '%s'; no se puede usar en el pool de este tipo. Este tipo no aparecerá en esta partida."),
 			*Type->GetName(), *EnemyClass->GetName(), *GetNameSafe(Enemy->GetVisualsType()));
+		FailedTypes.Add(Type);
 		Enemy->Destroy();
 		return nullptr;
 	}
