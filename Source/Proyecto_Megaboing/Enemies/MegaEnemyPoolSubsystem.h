@@ -72,9 +72,12 @@ public:
 
 	/**
 	 * Enemigo vivo del pool más lejano a Origin, solo si está a más de MinDistance (cm).
-	 * nullptr si no hay ninguno tan lejos.
+	 * OnlyType = solo de ese tipo (nullptr = cualquiera). nullptr si no hay ninguno tan lejos.
 	 */
-	AMegaEnemy* FindFarthestLivingEnemy(const FVector& Origin, float MinDistance);
+	AMegaEnemy* FindFarthestLivingEnemy(const FVector& Origin, float MinDistance, const UMegaEnemyData* OnlyType = nullptr);
+
+	// Enemigos libres (guardados) de ese tipo, listos para reutilizar sin crear actores
+	int32 GetNumFree(const UMegaEnemyData* Type) const;
 
 	// Enemigos del pool en escena y vivos
 	UFUNCTION(BlueprintPure, Category = "Mega|Oleadas")

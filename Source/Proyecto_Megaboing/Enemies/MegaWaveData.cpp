@@ -1,9 +1,11 @@
 #include "MegaWaveData.h"
 #include "MegaEnemy.h"
 #include "MegaEnemyData.h"
+#include "Combat/MegaHealthComponent.h"
 
 #include "Containers/Ticker.h"
 #include "Curves/CurveFloat.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Misc/CoreMisc.h"
 
 static float EvaluateCurveOr(const UCurveFloat* Curve, float Time, float Fallback)
@@ -68,9 +70,9 @@ void UMegaWaveData::GetEnemyTypes(TArray<UMegaEnemyData*>& OutTypes) const
 {
 	for (const FMegaWaveEnemyEntry& Entry : Enemies)
 	{
-		if (Entry.IsUsable())
+		if (UMegaEnemyData* Type = Entry.GetEnemyType())
 		{
-			OutTypes.AddUnique(Entry.EnemyData);
+			OutTypes.AddUnique(Type);
 		}
 	}
 }
@@ -85,21 +87,46 @@ int32 UMegaWaveData::GetNumEntriesWithoutType() const
 	return Count;
 }
 
+UMegaEnemyData* UMegaWaveData::CreateFallbackType(UClass* OldClass)
+{
+	// Como antes: el Blueprint con sus valores por defecto (sin daño de contacto ni XP, igual que
+	// un enemigo sin EnemyData). Solo en memoria
+	UMegaEnemyData* Fallback = NewObject<UMegaEnemyData>(this, NAME_None, RF_Transient);
+	Fallback->EnemyClass = OldClass;
+	Fallback->ContactDamage = 0.f;
+	Fallback->XPValue = 0.f;
+	if (const AMegaEnemy* Defaults = OldClass->GetDefaultObject<AMegaEnemy>())
+	{
+		if (const UMegaHealthComponent* Health = Defaults->GetHealthComponent())
+		{
+			Fallback->MaxHealth = Health->GetMaxHealth();
+		}
+		if (const UCharacterMovementComponent* Movement = Defaults->GetCharacterMovement())
+		{
+			Fallback->MoveSpeed = Movement->MaxWalkSpeed;
+		}
+	}
+	return Fallback;
+}
+
 void UMegaWaveData::PostLoad()
 {
 	Super::PostLoad();
 
 	// Antes la entrada tenía el Blueprint (EnemyClass) y un EnemyData opcional; ahora el tipo
 	// (EnemyData) es obligatorio y la clase va dentro de él. Se migra al cargar y, en el editor,
-	// se marcan los assets como modificados para que se guarden (si no, la migración se pierde)
+	// se marcan los assets como modificados para que se guarden. Tras migrar una entrada se borra
+	// su Blueprint antiguo, para que no se vuelva a migrar en cada carga
 	TArray<TWeakObjectPtr<UMegaEnemyData>> ChangedTypes;
+	TMap<UClass*, UMegaEnemyData*> FallbackPerClass;
 	bool bWaveChanged = false;
-	bool bAnyConflict = false;
+	bool bAnyUnresolved = false;
 
 	for (int32 Index = 0; Index < Enemies.Num(); ++Index)
 	{
 		FMegaWaveEnemyEntry& Entry = Enemies[Index];
-		Entry.bMigrationConflict = false;
+		Entry.ConflictEnemyData = nullptr;
+		Entry.FallbackEnemyData = nullptr;
 
 		UClass* OldClass = Entry.EnemyClass_DEPRECATED.Get();
 		if (!OldClass)
@@ -117,9 +144,18 @@ void UMegaWaveData::PostLoad()
 				bTypeFromBlueprint = Entry.EnemyData != nullptr;
 			}
 		}
+
 		if (!Entry.EnemyData)
 		{
-			UE_LOG(LogTemp, Error, TEXT("%s: la entrada %d usaba %s, que no tiene EnemyData. Crea un Data Asset para él (EnemyClass = %s) y asígnalo a la entrada."),
+			// Sin ningún Data Asset: tipo provisional en memoria para que siga apareciendo como antes
+			UMegaEnemyData*& Fallback = FallbackPerClass.FindOrAdd(OldClass);
+			if (!Fallback)
+			{
+				Fallback = CreateFallbackType(OldClass);
+			}
+			Entry.FallbackEnemyData = Fallback;
+			bAnyUnresolved = true;
+			UE_LOG(LogTemp, Error, TEXT("%s: la entrada %d usaba %s, que no tiene EnemyData. Aparece con un tipo provisional que NO se guarda: crea un Data Asset (EnemyClass = %s) y asígnalo a la entrada."),
 				*GetName(), Index, *OldClass->GetName(), *OldClass->GetName());
 			continue;
 		}
@@ -131,29 +167,29 @@ void UMegaWaveData::PostLoad()
 			// La clase pasa al Data Asset
 			Entry.EnemyData->EnemyClass = OldClass;
 			ChangedTypes.AddUnique(Entry.EnemyData.Get());
-			bWaveChanged |= bTypeFromBlueprint;
 			UE_LOG(LogTemp, Warning, TEXT("%s: migrado EnemyClass = %s desde la entrada %d de %s. Guarda ambos assets."),
 				*Entry.EnemyData->GetName(), *OldClass->GetName(), Index, *GetName());
 		}
 		else if (Entry.EnemyData->EnemyClass.ToSoftObjectPath() != OldClassPath)
 		{
 			// El Data Asset ya es de otro Blueprint (guardado antes o migrado desde otra entrada):
-			// no se fusionan dos Blueprints en un tipo. La entrada no se usa hasta que tenga su propio Data Asset
+			// no se fusionan dos Blueprints en un tipo. La entrada no aparece hasta que tenga otro Data Asset
 			UE_LOG(LogTemp, Error, TEXT("%s: la entrada %d usaba %s, pero su tipo %s ya es de %s. Esa entrada NO aparecerá: crea un Data Asset para %s (EnemyClass = %s) y asígnalo a la entrada."),
 				*GetName(), Index, *OldClass->GetName(), *Entry.EnemyData->GetName(), *Entry.EnemyData->EnemyClass.ToString(),
 				*OldClass->GetName(), *OldClass->GetName());
-			Entry.bMigrationConflict = true;
-			bAnyConflict = true;
+			Entry.ConflictEnemyData = Entry.EnemyData;
 			if (bTypeFromBlueprint)
 			{
 				// Se deshace: si se guarda la oleada, la entrada queda vacía en vez de con el tipo equivocado
 				Entry.EnemyData = nullptr;
 			}
+			bAnyUnresolved = true;
+			continue;
 		}
-		else
-		{
-			bWaveChanged |= bTypeFromBlueprint;
-		}
+
+		// Migrada (o ya coincidía): el Blueprint antiguo ya no hace falta
+		Entry.EnemyClass_DEPRECATED = nullptr;
+		bWaveChanged = true;
 	}
 
 	if (const int32 Unusable = GetNumEntriesWithoutType())
@@ -163,8 +199,8 @@ void UMegaWaveData::PostLoad()
 
 #if WITH_EDITOR
 	// Durante la carga el editor ignora MarkPackageDirty: se hace en el siguiente tick.
-	// Con conflictos la oleada no se marca, para no invitar a guardarla antes de resolverlos
-	const bool bMarkWave = bWaveChanged && !bAnyConflict;
+	// Con entradas sin resolver la oleada no se marca, para no invitar a guardarla (perdería su Blueprint antiguo)
+	const bool bMarkWave = bWaveChanged && !bAnyUnresolved;
 	if (GIsEditor && !IsRunningCommandlet() && (bMarkWave || ChangedTypes.Num() > 0))
 	{
 		TWeakObjectPtr<UMegaWaveData> WeakWave(this);

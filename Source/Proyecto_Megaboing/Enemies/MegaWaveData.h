@@ -34,13 +34,27 @@ struct FMegaWaveEnemyEntry
 	UPROPERTY()
 	TSubclassOf<AMegaEnemy> EnemyClass_DEPRECATED;
 
-	// La migración no pudo resolver esta entrada (su Blueprint antiguo no coincide con el del Data Asset).
-	// No se usa hasta que tenga un Data Asset propio. No se guarda
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Oleada")
-	bool bMigrationConflict = false;
+	// Migración: Data Asset cuyo Blueprint no coincide con el antiguo de esta entrada. Mientras la
+	// entrada siga con él no se usa; al asignarle otro Data Asset vuelve a funcionar. No se guarda
+	UPROPERTY(Transient)
+	TObjectPtr<UMegaEnemyData> ConflictEnemyData;
 
-	// Se puede usar para aparecer: tiene tipo y no tiene conflicto de migración
-	bool IsUsable() const { return EnemyData != nullptr && !bMigrationConflict; }
+	// Migración: tipo provisional (solo en memoria) para entradas antiguas sin ningún EnemyData,
+	// con el Blueprint antiguo y sus valores por defecto, como se comportaban antes. No se guarda
+	UPROPERTY(Transient)
+	TObjectPtr<UMegaEnemyData> FallbackEnemyData;
+
+	// Tipo con el que aparece esta entrada (nullptr = no aparece)
+	UMegaEnemyData* GetEnemyType() const
+	{
+		if (EnemyData)
+		{
+			return EnemyData != ConflictEnemyData ? EnemyData.Get() : nullptr;
+		}
+		return FallbackEnemyData;
+	}
+
+	bool IsUsable() const { return GetEnemyType() != nullptr; }
 };
 
 /**
@@ -108,4 +122,8 @@ public:
 
 	// Migra las entradas antiguas (Blueprint en la entrada) al nuevo formato (clase en el Data Asset)
 	virtual void PostLoad() override;
+
+private:
+	// Tipo provisional (solo en memoria) para una entrada antigua sin ningún EnemyData
+	UMegaEnemyData* CreateFallbackType(UClass* OldClass);
 };

@@ -63,7 +63,7 @@ public:
 
 	// true cuando el arte de todos los tipos de la oleada está cargado
 	UFUNCTION(BlueprintPure, Category = "Mega|Oleadas")
-	bool AreEnemyTypesLoaded() const { return bAssetsLoaded; }
+	bool AreEnemyTypesLoaded() const { return bAssetsLoaded && RequestedWaveData == WaveData; }
 
 	// Texto con el estado actual, para la consola y la depuración en pantalla
 	FString GetStatusString();
@@ -159,7 +159,7 @@ private:
 	UMegaEnemyPoolSubsystem* GetPool() const;
 
 	// Fin de la carga asíncrona del arte
-	void HandleEnemyTypesLoaded();
+	void HandleEnemyTypesLoaded(int32 RequestId);
 
 	// Crea parte de los enemigos ocultos pendientes (con presupuesto por tick)
 	void ProcessPrewarmQueue();
@@ -171,7 +171,10 @@ private:
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<UMegaEnemyData>, int32> PrewarmQueue;
 
-	bool bLoadRequested = false;
+	// Oleada cuya carga se pidió (si WaveData cambia, se vuelve a precargar) y número de petición
+	UPROPERTY(Transient)
+	TObjectPtr<UMegaWaveData> RequestedWaveData;
+	int32 LoadRequestId = 0;
 	bool bAssetsLoaded = false;
 	// StartWaves llegó antes de terminar la carga: empiezan al terminar
 	bool bStartWhenLoaded = false;

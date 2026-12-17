@@ -58,20 +58,25 @@ UMegaEnemyPoolSubsystem* AMegaEnemySpawner::GetPool() const
 void AMegaEnemySpawner::PreloadEnemyTypes()
 {
 	UMegaEnemyPoolSubsystem* Pool = GetPool();
-	if (!Pool || !WaveData || bLoadRequested)
+	// Ya pedida (o cargada) para esta oleada. Si WaveData cambió, se pide la de la nueva
+	if (!Pool || !WaveData || RequestedWaveData == WaveData)
 	{
 		return;
 	}
 
-	bLoadRequested = true;
+	RequestedWaveData = WaveData;
+	bAssetsLoaded = false;
+	++LoadRequestId;
 	TArray<UMegaEnemyData*> Types;
 	WaveData->GetEnemyTypes(Types);
-	Pool->PreloadEnemyTypes(Types, FStreamableDelegate::CreateUObject(this, &AMegaEnemySpawner::HandleEnemyTypesLoaded));
+	Pool->PreloadEnemyTypes(Types,
+		FStreamableDelegate::CreateUObject(this, &AMegaEnemySpawner::HandleEnemyTypesLoaded, LoadRequestId));
 }
 
-void AMegaEnemySpawner::HandleEnemyTypesLoaded()
+void AMegaEnemySpawner::HandleEnemyTypesLoaded(int32 RequestId)
 {
-	if (bAssetsLoaded)
+	// Una carga antigua (de otra WaveData) que termina tarde no cuenta
+	if (RequestId != LoadRequestId || bAssetsLoaded)
 	{
 		return;
 	}
@@ -88,7 +93,7 @@ void AMegaEnemySpawner::HandleEnemyTypesLoaded()
 
 void AMegaEnemySpawner::PrewarmPool()
 {
-	if (!WaveData || !bAssetsLoaded)
+	if (!WaveData || !AreEnemyTypesLoaded())
 	{
 		// Sin el arte cargado se crearían con cargas síncronas: se hará al terminar la precarga
 		return;
@@ -100,7 +105,7 @@ void AMegaEnemySpawner::PrewarmPool()
 	{
 		if (Entry.IsUsable() && Entry.PrewarmCount > 0)
 		{
-			CountPerType.FindOrAdd(Entry.EnemyData) += Entry.PrewarmCount;
+			CountPerType.FindOrAdd(Entry.GetEnemyType()) += Entry.PrewarmCount;
 		}
 	}
 	// Objetivo = enemigos libres en el pool de ese tipo (llamarla dos veces no duplica)
@@ -146,9 +151,9 @@ void AMegaEnemySpawner::StartWaves()
 		UE_LOG(LogTemp, Warning, TEXT("%s: no se pueden empezar las oleadas sin WaveData."), *GetName());
 		return;
 	}
-	if (!bAssetsLoaded)
+	if (!AreEnemyTypesLoaded())
 	{
-		// Empiezan en cuanto termine la carga asíncrona (sin cargas síncronas ni tirones)
+		// Empiezan en cuanto termine la carga asíncrona de esta WaveData (sin cargas síncronas ni tirones)
 		bStartWhenLoaded = true;
 		PreloadEnemyTypes();
 		return;
@@ -206,6 +211,16 @@ void AMegaEnemySpawner::Tick(float DeltaSeconds)
 		}
 	}
 
+	// WaveData cambiada en plena partida (p. ej. desde Blueprint): pausa hasta precargar sus tipos
+	if (bRunning && WaveData != RequestedWaveData)
+	{
+		bRunning = false;
+		bStartWhenLoaded = true;
+		PreloadEnemyTypes();
+		UpdateTickEnabled();
+		return;
+	}
+
 	UMegaEnemyPoolSubsystem* Pool = GetPool();
 	APawn* Player = GetPlayerPawn();
 	if (!bRunning || !WaveData || !Pool || !Player)
@@ -237,13 +252,21 @@ void AMegaEnemySpawner::Tick(float DeltaSeconds)
 			break;
 		}
 
+		UMegaEnemyData* Type = Entry->GetEnemyType();
+
 		// Con el máximo alcanzado: reciclar el más lejano o esperar
 		AMegaEnemy* ToRecycle = nullptr;
 		if (LastLiving >= LastMaxAlive)
 		{
 			if (bRecycleFarthestWhenFull)
 			{
-				ToRecycle = Pool->FindFarthestLivingEnemy(PlayerLocation, RecycleMinDistance);
+				// Mejor uno lejano del mismo tipo: vuelve a su pool y sale de nuevo el mismo actor
+				ToRecycle = Pool->FindFarthestLivingEnemy(PlayerLocation, RecycleMinDistance, Type);
+				// De otro tipo solo si hay uno libre del tipo elegido (así no se crean actores en plena partida)
+				if (!ToRecycle && Pool->GetNumFree(Type) > 0)
+				{
+					ToRecycle = Pool->FindFarthestLivingEnemy(PlayerLocation, RecycleMinDistance);
+				}
 			}
 			if (!ToRecycle)
 			{
@@ -254,7 +277,7 @@ void AMegaEnemySpawner::Tick(float DeltaSeconds)
 		}
 
 		FVector SpawnLocation;
-		if (!FindSpawnLocation(PlayerLocation, Entry->EnemyData, SpawnLocation))
+		if (!FindSpawnLocation(PlayerLocation, Type, SpawnLocation))
 		{
 			// Ningún punto válido ahora: se reintenta en el siguiente tick
 			break;
@@ -271,7 +294,7 @@ void AMegaEnemySpawner::Tick(float DeltaSeconds)
 		}
 
 		const FRotator FacePlayer = FRotator(0.f, (PlayerLocation - SpawnLocation).Rotation().Yaw, 0.f);
-		AMegaEnemy* Enemy = Pool->AcquireEnemy(Entry->EnemyData, SpawnLocation, FacePlayer,
+		AMegaEnemy* Enemy = Pool->AcquireEnemy(Type, SpawnLocation, FacePlayer,
 			HealthMultiplier, DamageMultiplier);
 		if (Enemy)
 		{

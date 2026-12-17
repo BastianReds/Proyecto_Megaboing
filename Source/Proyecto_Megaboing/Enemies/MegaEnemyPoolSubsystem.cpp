@@ -254,7 +254,7 @@ int32 UMegaEnemyPoolSubsystem::CountActiveOfType(const UMegaEnemyData* Type) con
 	return Count;
 }
 
-AMegaEnemy* UMegaEnemyPoolSubsystem::FindFarthestLivingEnemy(const FVector& Origin, float MinDistance)
+AMegaEnemy* UMegaEnemyPoolSubsystem::FindFarthestLivingEnemy(const FVector& Origin, float MinDistance, const UMegaEnemyData* OnlyType)
 {
 	RemoveInvalidActive();
 
@@ -262,7 +262,7 @@ AMegaEnemy* UMegaEnemyPoolSubsystem::FindFarthestLivingEnemy(const FVector& Orig
 	double BestDistSq = FMath::Square((double)FMath::Max(0.f, MinDistance));
 	for (AMegaEnemy* Enemy : ActiveEnemies)
 	{
-		if (Enemy->IsDead())
+		if (Enemy->IsDead() || (OnlyType && Enemy->GetEnemyData() != OnlyType))
 		{
 			continue;
 		}
@@ -274,6 +274,19 @@ AMegaEnemy* UMegaEnemyPoolSubsystem::FindFarthestLivingEnemy(const FVector& Orig
 		}
 	}
 	return Best;
+}
+
+int32 UMegaEnemyPoolSubsystem::GetNumFree(const UMegaEnemyData* Type) const
+{
+	int32 Count = 0;
+	if (const FMegaEnemyPoolList* List = Pools.Find(const_cast<UMegaEnemyData*>(Type)))
+	{
+		for (const AMegaEnemy* Enemy : List->Free)
+		{
+			Count += IsValid(Enemy) ? 1 : 0;
+		}
+	}
+	return Count;
 }
 
 int32 UMegaEnemyPoolSubsystem::GetNumLiving()
