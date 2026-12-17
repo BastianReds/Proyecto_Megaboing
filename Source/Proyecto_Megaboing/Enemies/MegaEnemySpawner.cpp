@@ -215,29 +215,31 @@ void AMegaEnemySpawner::Tick(float DeltaSeconds)
 	SCOPE_CYCLE_COUNTER(STAT_MegaSpawnerTick);
 	Super::Tick(DeltaSeconds);
 
-	if (PrewarmQueue.Num() > 0)
-	{
-		ProcessPrewarmQueue();
-		if (PrewarmQueue.Num() == 0 && bStartWhenLoaded && AreEnemyTypesLoaded())
-		{
-			// Pool listo: empiezan las oleadas que esperaban
-			StartWaves();
-		}
-		if (!bRunning)
-		{
-			UpdateTickEnabled();
-		}
-	}
-
-	// WaveData cambiada en plena partida (p. ej. desde Blueprint): pausa hasta precargar sus tipos.
-	// Si se vacía (nullptr) no se pausa: el Tick sigue vivo y espera sin generar, como antes
-	if (bRunning && WaveData && WaveData != RequestedWaveData)
+	// WaveData cambiada (p. ej. desde Blueprint) con las oleadas en marcha o esperando para empezar:
+	// pausa hasta precargar sus tipos y llenar su pool. Antes que el precalentamiento, para no seguir
+	// creando enemigos de la oleada anterior. Si se vacía (nullptr) no se pausa: espera sin generar
+	if ((bRunning || bStartWhenLoaded) && WaveData && WaveData != RequestedWaveData)
 	{
 		bRunning = false;
 		bStartWhenLoaded = true;
 		PreloadEnemyTypes();
 		UpdateTickEnabled();
 		return;
+	}
+
+	if (PrewarmQueue.Num() > 0)
+	{
+		ProcessPrewarmQueue();
+		if (PrewarmQueue.Num() == 0 && bStartWhenLoaded)
+		{
+			// Pool listo: empiezan las oleadas que esperaban (si el arte no estuviera cargado,
+			// StartWaves pide la precarga y vuelve a esperar)
+			StartWaves();
+		}
+		if (!bRunning)
+		{
+			UpdateTickEnabled();
+		}
 	}
 
 	UMegaEnemyPoolSubsystem* Pool = GetPool();

@@ -51,27 +51,23 @@ AMegaEnemy::AMegaEnemy()
 
 void AMegaEnemy::BeginPlay()
 {
-	// Los del pool llevan el arte del tipo con el que los creó el pool, aunque el BeginPlay
-	// del Blueprint (que corre dentro de Super::BeginPlay) cambie EnemyData: así no se cuelan
-	// en el pool de un tipo con el arte de otro
-	if (bPooled)
-	{
-		ApplyEnemyVisuals();
-	}
+	// El arte (malla, Anim BP, cápsula) se aplica antes del BeginPlay del Blueprint (que corre dentro
+	// de Super::BeginPlay): así lo que guarde allí (AnimInstance, eventos de montaje...) ya es el definitivo.
+	// Los del pool, además, se quedan con el arte del tipo con el que los creó el pool aunque ese
+	// BeginPlay cambie EnemyData: así no se cuelan en el pool de un tipo con el arte de otro
+	ApplyEnemyVisuals();
 
 	Super::BeginPlay();
 
 	HealthComponent->OnDeath.AddDynamic(this, &AMegaEnemy::HandleDeath);
 	DefaultCapsuleCollision = GetCapsuleComponent()->GetCollisionEnabled();
-	if (bPooled)
+	if (!bPooled && EnemyData && EnemyData != VisualsType)
 	{
-		ApplyEnemyStats();
+		// Colocado a mano y el BeginPlay del Blueprint cambió EnemyData: se respeta su elección
+		// (lo que ese BeginPlay guardó del arte anterior queda obsoleto: mejor asignar EnemyData en el nivel)
+		ApplyEnemyVisuals();
 	}
-	else
-	{
-		// Colocado a mano: lo que deje el Blueprint en EnemyData tras su BeginPlay
-		ApplyEnemyData();
-	}
+	ApplyEnemyStats();
 	IgnoreCameraCollision();
 
 	// Los del pool lanzan "On Enemy Spawned" al salir del pool, no al crearse ocultos
@@ -140,10 +136,18 @@ void AMegaEnemy::ApplyEnemyVisuals()
 		return;
 	}
 
-	// Cápsula: solo si el Data Asset la define; si no, la del Blueprint
 	UCapsuleComponent* Capsule = GetCapsuleComponent();
-	const float OldHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();
 	const float OldScaledHalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+
+	// Ya tenía el arte de otro tipo: se vuelve antes al del Blueprint, para que lo que este tipo
+	// no define ("vacío = lo del Blueprint") no se quede con lo del tipo anterior
+	if (VisualsType)
+	{
+		ResetVisualsToClassDefaults();
+	}
+
+	// Cápsula: solo si el Data Asset la define; si no, la del Blueprint
+	const float OldHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();
 	if (EnemyData->bOverrideCapsule)
 	{
 		float Radius = 0.f;
@@ -236,6 +240,44 @@ void AMegaEnemy::ApplyEnemyVisuals()
 
 	ResetPrimitiveData();
 	VisualsType = EnemyData;
+}
+
+void AMegaEnemy::ResetVisualsToClassDefaults()
+{
+	const AMegaEnemy* Defaults = GetClass()->GetDefaultObject<AMegaEnemy>();
+	const USkeletalMeshComponent* DefaultMesh = Defaults ? Defaults->GetMesh() : nullptr;
+	const UCapsuleComponent* DefaultCapsule = Defaults ? Defaults->GetCapsuleComponent() : nullptr;
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	if (!DefaultMesh || !DefaultCapsule || !MeshComp)
+	{
+		return;
+	}
+
+	GetCapsuleComponent()->SetCapsuleSize(DefaultCapsule->GetUnscaledCapsuleRadius(),
+		DefaultCapsule->GetUnscaledCapsuleHalfHeight(), true);
+
+	if (MeshComp->GetSkeletalMeshAsset() != DefaultMesh->GetSkeletalMeshAsset())
+	{
+		MeshComp->SetSkeletalMeshAsset(DefaultMesh->GetSkeletalMeshAsset());
+	}
+	MeshComp->EmptyOverrideMaterials();
+	for (int32 Slot = 0; Slot < DefaultMesh->OverrideMaterials.Num(); ++Slot)
+	{
+		if (UMaterialInterface* Material = DefaultMesh->OverrideMaterials[Slot])
+		{
+			MeshComp->SetMaterial(Slot, Material);
+		}
+	}
+
+	MeshComp->SetAnimationMode(DefaultMesh->GetAnimationMode());
+	if (DefaultMesh->GetAnimationMode() == EAnimationMode::AnimationBlueprint
+		&& MeshComp->GetAnimClass() != DefaultMesh->AnimClass)
+	{
+		MeshComp->SetAnimInstanceClass(DefaultMesh->AnimClass);
+	}
+
+	MeshComp->SetRelativeLocationAndRotation(DefaultMesh->GetRelativeLocation(), DefaultMesh->GetRelativeRotation());
+	MeshComp->SetRelativeScale3D(DefaultMesh->GetRelativeScale3D());
 }
 
 void AMegaEnemy::ResetPrimitiveData()

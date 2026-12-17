@@ -140,6 +140,9 @@ private:
 	// Tinte (con variación al azar) y parpadeo a 0, por Custom Primitive Data
 	void ResetPrimitiveData();
 
+	// Vuelve a la cápsula, malla, materiales, Anim BP y transform de malla del Blueprint de su clase
+	void ResetVisualsToClassDefaults();
+
 	void StartHitFlash();
 	void EndHitFlash();
 
