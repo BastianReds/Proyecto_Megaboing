@@ -53,7 +53,8 @@ public:
 	UMegaEnemyData* GetVisualsType() const { return VisualsType; }
 
 	// Fija su tipo antes de terminar de crearlo (spawn diferido). El tipo no cambia después
-	void SetEnemyDataBeforeSpawn(UMegaEnemyData* InEnemyData) { EnemyData = InEnemyData; }
+	// Se guarda también aparte: el construction script del Blueprint puede cambiar EnemyData antes del BeginPlay
+	void SetEnemyDataBeforeSpawn(UMegaEnemyData* InEnemyData) { EnemyData = InEnemyData; PoolType = InEnemyData; }
 
 	// Lo saca del pool: lo coloca, reinicia vida, estado y velocidad, y lo vuelve a activar (sin tocar el arte)
 	void ActivateFromPool(const FVector& Location, const FRotator& Rotation, float InHealthMultiplier, float InDamageMultiplier);
@@ -155,6 +156,10 @@ private:
 	// Tipo con el que se aplicó el arte (ver GetVisualsType)
 	UPROPERTY(Transient)
 	TObjectPtr<UMegaEnemyData> VisualsType;
+
+	// Tipo con el que lo creó el pool (ver SetEnemyDataBeforeSpawn)
+	UPROPERTY(Transient)
+	TObjectPtr<UMegaEnemyData> PoolType;
 
 	bool bPooled = false;
 	bool bInPool = false;

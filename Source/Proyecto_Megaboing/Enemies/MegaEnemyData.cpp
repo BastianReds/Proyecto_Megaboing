@@ -42,17 +42,27 @@ bool UMegaEnemyData::AreAssetsLoaded() const
 
 void UMegaEnemyData::GetEffectiveCapsuleSize(float& OutRadius, float& OutHalfHeight) const
 {
+	const AMegaEnemy* Defaults = GetEnemyClassToSpawn()->GetDefaultObject<AMegaEnemy>();
+	const UCapsuleComponent* Capsule = Defaults ? Defaults->GetCapsuleComponent() : nullptr;
+
+	// Escala del Blueprint: la cápsula es la raíz, así que su escala relativa es la del actor.
+	// (El transform de mundo de un CDO no está actualizado; GetScaledCapsule* no la tendría en cuenta)
+	const float Scale = Capsule ? (float)Capsule->GetRelativeScale3D().GetAbsMin() : 1.f;
+
 	if (bOverrideCapsule)
 	{
-		OutRadius = CapsuleRadius;
-		OutHalfHeight = FMath::Max(CapsuleHalfHeight, CapsuleRadius);
+		// Los valores de aquí son sin escalar (los que recibe SetCapsuleSize): el tamaño real
+		// en el mundo es ese por la escala del Blueprint, igual que en la otra rama
+		float Radius = 0.f;
+		float HalfHeight = 0.f;
+		GetOverrideCapsuleSize(Radius, HalfHeight);
+		OutRadius = Radius * Scale;
+		OutHalfHeight = HalfHeight * Scale;
 		return;
 	}
 
-	const AMegaEnemy* Defaults = GetEnemyClassToSpawn()->GetDefaultObject<AMegaEnemy>();
-	const UCapsuleComponent* Capsule = Defaults ? Defaults->GetCapsuleComponent() : nullptr;
-	OutRadius = Capsule ? Capsule->GetScaledCapsuleRadius() : 40.f;
-	OutHalfHeight = Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 90.f;
+	OutRadius = (Capsule ? Capsule->GetUnscaledCapsuleRadius() : 40.f) * Scale;
+	OutHalfHeight = (Capsule ? Capsule->GetUnscaledCapsuleHalfHeight() : 90.f) * Scale;
 }
 
 UClass* UMegaEnemyData::GetEnemyClassToSpawn() const
@@ -74,6 +84,12 @@ UClass* UMegaEnemyData::GetEnemyClassToSpawn() const
 		}
 	}
 	return Class ? Class : AMegaEnemy::StaticClass();
+}
+
+void UMegaEnemyData::GetOverrideCapsuleSize(float& OutRadius, float& OutHalfHeight) const
+{
+	OutRadius = CapsuleRadius;
+	OutHalfHeight = FMath::Max(CapsuleHalfHeight, CapsuleRadius);
 }
 
 UClass* UMegaEnemyData::GetLoadedEnemyClass() const

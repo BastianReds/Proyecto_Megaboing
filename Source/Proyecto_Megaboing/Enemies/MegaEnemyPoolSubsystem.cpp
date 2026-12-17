@@ -160,6 +160,17 @@ AMegaEnemy* UMegaEnemyPoolSubsystem::SpawnPooledEnemy(UMegaEnemyData* Type)
 	Enemy->SetEnemyDataBeforeSpawn(Type);
 	Enemy->MarkAsPooled();
 	Enemy->FinishSpawning(SpawnTransform);
+
+	// Si su BeginPlay le aplicó el arte de otro tipo (p. ej. llamando a ApplyEnemyData), no puede
+	// ir al pool de este: se mezclaría arte distinto en el mismo pool
+	if (Enemy->GetVisualsType() != Type)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("%s: el BeginPlay de '%s' le aplicó el arte de '%s'; no se puede usar en el pool de este tipo."),
+			*Type->GetName(), *EnemyClass->GetName(), *GetNameSafe(Enemy->GetVisualsType()));
+		Enemy->Destroy();
+		return nullptr;
+	}
+
 	Enemy->DeactivateToPool();
 	++NumSpawned;
 #if WITH_EDITOR

@@ -133,8 +133,11 @@ public:
 	// Como GetEnemyClassToSpawn pero sin cargar nada: nullptr si EnemyClass aún no está en memoria
 	UClass* GetLoadedEnemyClass() const;
 
-	// Tamaño de cápsula que tendrá el actor: el de aquí si bOverrideCapsule, si no el del Blueprint
+	// Tamaño de cápsula en el mundo (con escala) que tendrá el actor: el de aquí si bOverrideCapsule, si no el del Blueprint
 	void GetEffectiveCapsuleSize(float& OutRadius, float& OutHalfHeight) const;
+
+	// Tamaño override sin escalar (lo que se pasa a SetCapsuleSize)
+	void GetOverrideCapsuleSize(float& OutRadius, float& OutHalfHeight) const;
 
 	// Para avisar una sola vez por tipo de un Anim BP de otro esqueleto
 	mutable bool bWarnedSkeletonMismatch = false;

@@ -66,6 +66,13 @@ void AMegaEnemySpawner::PreloadEnemyTypes()
 
 	RequestedWaveData = WaveData;
 	bAssetsLoaded = false;
+	if (bRunning)
+	{
+		// Oleada nueva con las de antes en marcha: se pausan hasta tener su arte y su pool
+		// (si no, el Tick ya no vería el cambio y crearía los tipos nuevos con cargas síncronas)
+		bRunning = false;
+		bStartWhenLoaded = true;
+	}
 	// Lo pendiente de precalentar era de la oleada anterior: la nueva pone sus propios objetivos al cargar
 	PrewarmQueue.Reset();
 	UpdateTickEnabled();
@@ -157,7 +164,9 @@ void AMegaEnemySpawner::StartWaves()
 	}
 	if (!AreEnemyTypesLoaded())
 	{
-		// Empiezan en cuanto termine la carga asíncrona de esta WaveData (sin cargas síncronas ni tirones)
+		// Empiezan en cuanto termine la carga asíncrona de esta WaveData (sin cargas síncronas ni tirones).
+		// Si ya estaban en marcha con otra oleada, se pausan mientras tanto
+		bRunning = false;
 		bStartWhenLoaded = true;
 		PreloadEnemyTypes();
 		return;

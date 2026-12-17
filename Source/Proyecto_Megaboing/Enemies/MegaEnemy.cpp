@@ -54,7 +54,12 @@ void AMegaEnemy::BeginPlay()
 	// El arte (malla, Anim BP, cápsula) se aplica antes del BeginPlay del Blueprint (que corre dentro
 	// de Super::BeginPlay): así lo que guarde allí (AnimInstance, eventos de montaje...) ya es el definitivo.
 	// Los del pool, además, se quedan con el arte del tipo con el que los creó el pool aunque ese
-	// BeginPlay cambie EnemyData: así no se cuelan en el pool de un tipo con el arte de otro
+	// BeginPlay cambie EnemyData: así no se cuelan en el pool de un tipo con el arte de otro.
+	// Por lo mismo, lo que haya puesto el construction script no cuenta en los del pool
+	if (bPooled && PoolType)
+	{
+		EnemyData = PoolType;
+	}
 	ApplyEnemyVisuals();
 
 	Super::BeginPlay();
@@ -152,7 +157,7 @@ void AMegaEnemy::ApplyEnemyVisuals()
 	{
 		float Radius = 0.f;
 		float HalfHeight = 0.f;
-		EnemyData->GetEffectiveCapsuleSize(Radius, HalfHeight);
+		EnemyData->GetOverrideCapsuleSize(Radius, HalfHeight);
 		Capsule->SetCapsuleSize(Radius, HalfHeight, true);
 	}
 	const float NewHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();
