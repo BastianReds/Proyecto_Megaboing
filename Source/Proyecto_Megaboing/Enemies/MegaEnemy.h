@@ -28,6 +28,9 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 
+	// Por debajo del KillZ del nivel: como en HandleFellOut (sin esto, un enemigo del pool se destruiría)
+	virtual void FellOutOfWorld(const UDamageType& DmgType) override;
+
 	// Vuelve a aplicar todo el Data Asset (arte, tamaño y estadísticas). Cambiar el arte no es
 	// barato: el juego solo lo hace al crear el actor
 	UFUNCTION(BlueprintCallable, Category = "Mega|Enemigo")
@@ -102,6 +105,11 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Enemigo", meta = (ClampMin = "0.0"))
 	float DeathDestroyDelay = 2.f;
 
+	// Segundos seguidos cayendo tras los que se da por caído fuera del escenario: vuelve al pool
+	// (o se destruye si se colocó a mano) sin soltar XP. 0 = nunca. 5 s de caída libre son unos 120 m
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mega|Enemigo", meta = (ClampMin = "0.0", Units = "s"))
+	float MaxFallTime = 5.f;
+
 	// Multiplicadores de la oleada (los fija el spawner al aparecer; 1 = valores del Data Asset)
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Mega|Enemigo")
 	float HealthMultiplier = 1.f;
@@ -152,6 +160,12 @@ private:
 
 	// Tras la animación de muerte, vuelve al pool
 	void ReturnToPool();
+
+	// Se salió del escenario: al pool (o destruido si se colocó a mano), sin muerte ni XP
+	void HandleFellOut();
+
+	// Segundos seguidos en caída (ver MaxFallTime)
+	float FallingTime = 0.f;
 
 	// Tipo con el que se aplicó el arte (ver GetVisualsType)
 	UPROPERTY(Transient)

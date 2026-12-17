@@ -339,6 +339,7 @@ bool AMegaEnemy::IsDead() const
 void AMegaEnemy::ActivateFromPool(const FVector& Location, const FRotator& Rotation, float InHealthMultiplier, float InDamageMultiplier)
 {
 	GetWorldTimerManager().ClearTimer(ReturnToPoolTimer);
+	FallingTime = 0.f;
 
 	// Sale del pool de su arte: si un Blueprint le cambió EnemyData, vuelve al tipo que se ve
 	if (VisualsType)
@@ -433,6 +434,30 @@ void AMegaEnemy::ReturnToPool()
 	}
 }
 
+void AMegaEnemy::HandleFellOut()
+{
+	FallingTime = 0.f;
+	UE_LOG(LogTemp, Verbose, TEXT("%s: se salió del escenario; se retira."), *GetName());
+	if (bPooled)
+	{
+		ReturnToPool();
+	}
+	else
+	{
+		Destroy();
+	}
+}
+
+void AMegaEnemy::FellOutOfWorld(const UDamageType& DmgType)
+{
+	// Los guardados en el pool están lejos y quietos a propósito: no se tocan
+	if (bInPool)
+	{
+		return;
+	}
+	HandleFellOut();
+}
+
 void AMegaEnemy::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -440,6 +465,21 @@ void AMegaEnemy::Tick(float DeltaSeconds)
 	if (IsDead())
 	{
 		return;
+	}
+
+	// Caída sin fin (se salió del escenario): se retira para que no cuente como vivo para siempre
+	if (MaxFallTime > 0.f && GetCharacterMovement()->IsFalling())
+	{
+		FallingTime += DeltaSeconds;
+		if (FallingTime >= MaxFallTime)
+		{
+			HandleFellOut();
+			return;
+		}
+	}
+	else
+	{
+		FallingTime = 0.f;
 	}
 
 	if (!TargetPawn.IsValid())
