@@ -140,16 +140,6 @@ public:
 	bool IsMissingAsset(const FSoftObjectPath& Path) const { return MissingAssetPaths.Contains(Path); }
 	void MarkMissingAsset(const FSoftObjectPath& Path) const;
 
-	// Migración: EnemyClass se rellenó en memoria desde una oleada antigua y aún no se ha guardado.
-	// Mientras sea así, la validación de datos y el cocinado dan error (se perdería al empaquetar)
-	bool bPendingMigrationSave = false;
-
-	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
-	virtual void PostSaveRoot(FObjectPostSaveRootContext SaveContext) override;
-#if WITH_EDITOR
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
-#endif
-
 private:
 	mutable TSet<FSoftObjectPath> MissingAssetPaths;
 };

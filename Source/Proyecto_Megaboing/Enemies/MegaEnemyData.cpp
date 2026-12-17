@@ -5,41 +5,6 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Materials/MaterialInterface.h"
-#include "Misc/DataValidation.h"
-#include "UObject/ObjectSaveContext.h"
-
-void UMegaEnemyData::PreSave(FObjectPreSaveContext SaveContext)
-{
-	Super::PreSave(SaveContext);
-	if (SaveContext.IsCooking() && bPendingMigrationSave)
-	{
-		UE_LOG(LogTemp, Error, TEXT("%s: su EnemyClass viene de migrar una oleada antigua y no está guardado; el juego empaquetado lo perdería. Abre el editor, haz Save All y vuelve a cocinar."),
-			*GetName());
-	}
-}
-
-void UMegaEnemyData::PostSaveRoot(FObjectPostSaveRootContext SaveContext)
-{
-	Super::PostSaveRoot(SaveContext);
-	if (!SaveContext.IsCooking() && SaveContext.SaveSucceeded())
-	{
-		bPendingMigrationSave = false;
-	}
-}
-
-#if WITH_EDITOR
-EDataValidationResult UMegaEnemyData::IsDataValid(FDataValidationContext& Context) const
-{
-	EDataValidationResult Result = Super::IsDataValid(Context);
-	if (bPendingMigrationSave)
-	{
-		Context.AddError(FText::FromString(FString::Printf(
-			TEXT("%s: EnemyClass migrado desde una oleada antigua sin guardar. Guarda este Data Asset."), *GetName())));
-		Result = EDataValidationResult::Invalid;
-	}
-	return Result;
-}
-#endif
 
 void UMegaEnemyData::GetSoftAssetPaths(TArray<FSoftObjectPath>& OutPaths) const
 {

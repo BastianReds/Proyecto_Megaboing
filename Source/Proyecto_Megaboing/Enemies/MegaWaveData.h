@@ -30,29 +30,8 @@ struct FMegaWaveEnemyEntry
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Oleada", meta = (ClampMin = "0"))
 	int32 PrewarmCount = 20;
 
-	// Antiguo "EnemyClass" (ahora va en UMegaEnemyData). Solo se lee para migrar assets viejos; no se guarda
-	UPROPERTY()
-	TSubclassOf<AMegaEnemy> EnemyClass_DEPRECATED;
-
-	// Migración: Data Asset cuyo Blueprint no coincide con el antiguo de esta entrada. Mientras la
-	// entrada siga con él no se usa; al asignarle otro Data Asset vuelve a funcionar. No se guarda
-	UPROPERTY(Transient)
-	TObjectPtr<UMegaEnemyData> ConflictEnemyData;
-
-	// Migración: tipo provisional (solo en memoria) para entradas antiguas sin ningún EnemyData,
-	// con el Blueprint antiguo y sus valores por defecto, como se comportaban antes. No se guarda
-	UPROPERTY(Transient)
-	TObjectPtr<UMegaEnemyData> FallbackEnemyData;
-
 	// Tipo con el que aparece esta entrada (nullptr = no aparece)
-	UMegaEnemyData* GetEnemyType() const
-	{
-		if (EnemyData)
-		{
-			return EnemyData != ConflictEnemyData ? EnemyData.Get() : nullptr;
-		}
-		return FallbackEnemyData;
-	}
+	UMegaEnemyData* GetEnemyType() const { return EnemyData; }
 
 	bool IsUsable() const { return GetEnemyType() != nullptr; }
 };
@@ -117,27 +96,11 @@ public:
 	// Tipos de enemigo distintos que usa esta configuración (para precargarlos)
 	void GetEnemyTypes(TArray<UMegaEnemyData*>& OutTypes) const;
 
-	// Entradas que no aparecerán nunca (sin EnemyData o con conflicto de migración)
+	// Entradas que no aparecerán nunca (sin EnemyData)
 	int32 GetNumEntriesWithoutType() const;
 
-	// Migra las entradas antiguas (Blueprint en la entrada) al nuevo formato (clase en el Data Asset)
-	virtual void PostLoad() override;
-
-	// Si la oleada se cargó en el formato antiguo y no se ha vuelto a guardar, cocinarla da error
-	// (la migración solo existe en memoria y el juego empaquetado podría perderla)
-	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
-	virtual void PostSaveRoot(FObjectPostSaveRootContext SaveContext) override;
 #if WITH_EDITOR
+	// Avisa de entradas sin EnemyData al validar el asset
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
-
-private:
-	// Se cargó con entradas antiguas y la migración aún no está guardada. No se guarda
-	bool bPendingMigrationSave = false;
-
-	// Entradas que aún conservan el Blueprint antiguo (conflicto o sin Data Asset)
-	int32 GetNumUnresolvedLegacyEntries() const;
-
-	// Tipo provisional (solo en memoria) para una entrada antigua sin ningún EnemyData
-	UMegaEnemyData* CreateFallbackType(UClass* OldClass);
 };
