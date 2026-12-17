@@ -80,16 +80,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arte")
 	TSoftClassPtr<UAnimInstance> AnimClass;
 
-	// Escala de la malla (no cambia la colisión)
+	// Usar la escala, posición y giro de malla de aquí. Desactivado = los del Blueprint de EnemyClass
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arte")
+	bool bOverrideMeshTransform = false;
+
+	// Escala de la malla (no cambia la colisión)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arte", meta = (EditCondition = "bOverrideMeshTransform"))
 	FVector VisualScale = FVector::OneVector;
 
 	// Posición de la malla respecto a la BASE de la cápsula (0 = pies en el suelo si el origen de la malla está en los pies)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arte", meta = (Units = "cm"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arte", meta = (Units = "cm", EditCondition = "bOverrideMeshTransform"))
 	FVector MeshOffset = FVector::ZeroVector;
 
 	// Giro de la malla. Las mallas de Unreal suelen mirar a +Y: -90 de Yaw las pone mirando hacia delante
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arte")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arte", meta = (EditCondition = "bOverrideMeshTransform"))
 	FRotator MeshRotation = FRotator(0.f, -90.f, 0.f);
 
 	// Tinte por Custom Primitive Data (el material debe leerlo; ver AMegaEnemy::TintPrimitiveDataIndex)
@@ -102,12 +106,16 @@ public:
 
 	// ---------- Colisión ----------
 
+	// Usar el tamaño de cápsula de aquí. Desactivado = la cápsula del Blueprint de EnemyClass
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Colisión")
+	bool bOverrideCapsule = false;
+
 	// Radio de la cápsula (cm)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Colisión", meta = (ClampMin = "1.0", Units = "cm"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Colisión", meta = (ClampMin = "1.0", Units = "cm", EditCondition = "bOverrideCapsule"))
 	float CapsuleRadius = 40.f;
 
 	// Media altura de la cápsula (cm). Se ajusta a como mínimo el radio
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Colisión", meta = (ClampMin = "1.0", Units = "cm"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Colisión", meta = (ClampMin = "1.0", Units = "cm", EditCondition = "bOverrideCapsule"))
 	float CapsuleHalfHeight = 90.f;
 
 	// ---------- Carga ----------
@@ -122,6 +130,9 @@ public:
 	// Clase con la que se crea el actor (AMegaEnemy si EnemyClass está vacío o aún no se ha cargado)
 	UClass* GetEnemyClassToSpawn() const;
 
-	// Media altura efectiva (nunca menor que el radio)
-	float GetCapsuleHalfHeightClamped() const { return FMath::Max(CapsuleHalfHeight, CapsuleRadius); }
+	// Tamaño de cápsula que tendrá el actor: el de aquí si bOverrideCapsule, si no el del Blueprint
+	void GetEffectiveCapsuleSize(float& OutRadius, float& OutHalfHeight) const;
+
+	// Para avisar una sola vez por tipo de un Anim BP de otro esqueleto
+	mutable bool bWarnedSkeletonMismatch = false;
 };

@@ -175,17 +175,18 @@ void UMegaEnemyPoolSubsystem::ReleaseEnemy(AMegaEnemy* Enemy)
 
 	ActiveEnemies.RemoveSwap(Enemy, EAllowShrinking::No);
 
+	// Sin tipo, o de otra clase que la que crea su tipo (p. ej. uno colocado a mano con otro
+	// Blueprint): no se puede reutilizar sin mezclar arte distinto en el mismo pool
 	UMegaEnemyData* Type = Enemy->GetEnemyData();
-	if (!Type)
+	if (!Type || Enemy->GetClass() != Type->GetEnemyClassToSpawn())
 	{
-		// Sin tipo no se puede reutilizar
 		Enemy->Destroy();
 		UpdateStats();
 		return;
 	}
 
 	Enemy->DeactivateToPool();
-	// También vale para un enemigo colocado a mano: desde ahora lo gestiona el pool de su tipo
+	// También vale para un enemigo colocado a mano de la clase de su tipo: desde ahora lo gestiona el pool
 	Enemy->MarkAsPooled();
 	Pools.FindOrAdd(Type).Free.Add(Enemy);
 	++NumPooled;
@@ -218,8 +219,14 @@ bool UMegaEnemyPoolSubsystem::PrewarmSome(UMegaEnemyData* Type, int32 Count, int
 		return true;
 	}
 
+	// Cuentan los libres y los que ya están en escena: si las oleadas sacan enemigos del pool
+	// mientras se precalienta, no se vuelven a reponer (no se crean actores de más)
+	RemoveInvalidActive();
+	int32 Owned = CountActiveOfType(Type);
 	FMegaEnemyPoolList& List = Pools.FindOrAdd(Type);
-	while (List.Free.Num() < Count && OutCreated < MaxToCreate)
+	Owned += List.Free.Num();
+
+	while (Owned < Count && OutCreated < MaxToCreate)
 	{
 		AMegaEnemy* Enemy = SpawnPooledEnemy(Type);
 		if (!Enemy)
@@ -231,9 +238,20 @@ bool UMegaEnemyPoolSubsystem::PrewarmSome(UMegaEnemyData* Type, int32 Count, int
 		List.Free.Add(Enemy);
 		++NumPooled;
 		++OutCreated;
+		++Owned;
 	}
 	UpdateStats();
-	return List.Free.Num() >= Count;
+	return Owned >= Count;
+}
+
+int32 UMegaEnemyPoolSubsystem::CountActiveOfType(const UMegaEnemyData* Type) const
+{
+	int32 Count = 0;
+	for (const AMegaEnemy* Enemy : ActiveEnemies)
+	{
+		Count += (IsValid(Enemy) && Enemy->GetEnemyData() == Type) ? 1 : 0;
+	}
+	return Count;
 }
 
 AMegaEnemy* UMegaEnemyPoolSubsystem::FindFarthestLivingEnemy(const FVector& Origin, float MinDistance)
@@ -314,7 +332,9 @@ static void SpawnEnemiesNearPlayer(UWorld* World, UMegaEnemyData* Type, int32 Co
 		return;
 	}
 
-	const float HalfHeight = Type->GetCapsuleHalfHeightClamped();
+	float Radius = 40.f;
+	float HalfHeight = 90.f;
+	Type->GetEffectiveCapsuleSize(Radius, HalfHeight);
 	const FVector PlayerLocation = Player->GetActorLocation();
 	const float BaseYaw = Player->GetActorRotation().Yaw;
 

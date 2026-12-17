@@ -2,6 +2,7 @@
 #include "MegaEnemy.h"
 
 #include "Animation/AnimInstance.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Materials/MaterialInterface.h"
 
@@ -36,6 +37,21 @@ bool UMegaEnemyData::AreAssetsLoaded() const
 		}
 	}
 	return true;
+}
+
+void UMegaEnemyData::GetEffectiveCapsuleSize(float& OutRadius, float& OutHalfHeight) const
+{
+	if (bOverrideCapsule)
+	{
+		OutRadius = CapsuleRadius;
+		OutHalfHeight = FMath::Max(CapsuleHalfHeight, CapsuleRadius);
+		return;
+	}
+
+	const AMegaEnemy* Defaults = GetEnemyClassToSpawn()->GetDefaultObject<AMegaEnemy>();
+	const UCapsuleComponent* Capsule = Defaults ? Defaults->GetCapsuleComponent() : nullptr;
+	OutRadius = Capsule ? Capsule->GetScaledCapsuleRadius() : 40.f;
+	OutHalfHeight = Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 90.f;
 }
 
 UClass* UMegaEnemyData::GetEnemyClassToSpawn() const

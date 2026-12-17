@@ -55,7 +55,7 @@ public:
 	AMegaEnemy* AcquireEnemy(UMegaEnemyData* Type, const FVector& Location, const FRotator& Rotation,
 		float HealthMultiplier, float DamageMultiplier);
 
-	// Lo apaga y lo guarda en el pool de su tipo (sin evento de muerte). Sin tipo, se destruye
+	// Lo apaga y lo guarda en el pool de su tipo (sin evento de muerte). Sin tipo, o de otra clase que la de su tipo, se destruye
 	UFUNCTION(BlueprintCallable, Category = "Mega|Oleadas")
 	void ReleaseEnemy(AMegaEnemy* Enemy);
 
@@ -63,11 +63,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mega|Oleadas")
 	void ReleaseAllEnemies();
 
-	// Crea de antemano enemigos hasta tener al menos Count libres de ese tipo (evita tirones al aparecer)
+	// Crea de antemano enemigos hasta que el pool tenga al menos Count de ese tipo (libres + en escena)
 	UFUNCTION(BlueprintCallable, Category = "Mega|Oleadas")
 	void Prewarm(UMegaEnemyData* Type, int32 Count);
 
-	// Como Prewarm, pero crea como mucho MaxToCreate en esta llamada. Devuelve true si ya hay Count libres
+	// Como Prewarm, pero crea como mucho MaxToCreate en esta llamada. Devuelve true si ya hay Count
 	bool PrewarmSome(UMegaEnemyData* Type, int32 Count, int32 MaxToCreate, int32& OutCreated);
 
 	/**
@@ -97,6 +97,7 @@ protected:
 
 private:
 	AMegaEnemy* SpawnPooledEnemy(UMegaEnemyData* Type);
+	int32 CountActiveOfType(const UMegaEnemyData* Type) const;
 	void RemoveInvalidActive();
 	void UpdateStats();
 

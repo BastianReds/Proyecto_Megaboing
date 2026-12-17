@@ -6,7 +6,9 @@
 #include "Combat/MegaHealthComponent.h"
 #include "Progression/MegaXPSubsystem.h"
 
+#include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/Skeleton.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -118,16 +120,28 @@ void AMegaEnemy::ApplyEnemyVisuals()
 		return;
 	}
 
-	// Cápsula
-	const float Radius = EnemyData->CapsuleRadius;
-	const float HalfHeight = EnemyData->GetCapsuleHalfHeightClamped();
-	GetCapsuleComponent()->SetCapsuleSize(Radius, HalfHeight, true);
-
-	// Malla y Anim BP (sin valor = lo que tenga el Blueprint)
-	if (USkeletalMesh* NewMesh = GetOrLoadEnemyAsset(EnemyData->SkeletalMesh, EnemyData))
+	// Cápsula: solo si el Data Asset la define; si no, la del Blueprint
+	UCapsuleComponent* Capsule = GetCapsuleComponent();
+	const float OldHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();
+	if (EnemyData->bOverrideCapsule)
 	{
+		float Radius = 0.f;
+		float HalfHeight = 0.f;
+		EnemyData->GetEffectiveCapsuleSize(Radius, HalfHeight);
+		Capsule->SetCapsuleSize(Radius, HalfHeight, true);
+	}
+	const float NewHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();
+
+	// Malla (sin valor = la del Blueprint). Al cambiarla se quitan los materiales que el
+	// Blueprint había puesto para la malla anterior, para que no se cuelen en las ranuras nuevas
+	USkeletalMesh* NewMesh = GetOrLoadEnemyAsset(EnemyData->SkeletalMesh, EnemyData);
+	if (NewMesh)
+	{
+		MeshComp->EmptyOverrideMaterials();
 		MeshComp->SetSkeletalMeshAsset(NewMesh);
 	}
+
+	// Anim BP (sin valor = el del Blueprint)
 	if (!EnemyData->AnimClass.IsNull())
 	{
 		UClass* AnimClass = EnemyData->AnimClass.Get();
@@ -143,6 +157,18 @@ void AMegaEnemy::ApplyEnemyVisuals()
 		}
 	}
 
+	// Aviso (una vez por tipo) si el Anim BP es de otro esqueleto que la malla: el enemigo saldría en pose T
+	const UAnimBlueprintGeneratedClass* AnimBPClass = Cast<UAnimBlueprintGeneratedClass>(MeshComp->GetAnimClass());
+	const USkeletalMesh* FinalMesh = MeshComp->GetSkeletalMeshAsset();
+	if (AnimBPClass && FinalMesh && AnimBPClass->TargetSkeleton && FinalMesh->GetSkeleton()
+		&& AnimBPClass->TargetSkeleton != FinalMesh->GetSkeleton() && !EnemyData->bWarnedSkeletonMismatch)
+	{
+		EnemyData->bWarnedSkeletonMismatch = true;
+		UE_LOG(LogTemp, Warning, TEXT("%s: el Anim BP '%s' es del esqueleto '%s' pero la malla '%s' usa '%s'. Asigna AnimClass en el Data Asset."),
+			*EnemyData->GetName(), *AnimBPClass->GetName(), *AnimBPClass->TargetSkeleton->GetName(),
+			*FinalMesh->GetName(), *FinalMesh->GetSkeleton()->GetName());
+	}
+
 	// Materiales por ranura: se asignan los assets tal cual (sin instancias dinámicas)
 	for (int32 Slot = 0; Slot < EnemyData->Materials.Num(); ++Slot)
 	{
@@ -152,12 +178,24 @@ void AMegaEnemy::ApplyEnemyVisuals()
 		}
 	}
 
-	// Posición respecto a la base de la cápsula, giro y escala
-	const FVector MeshLocation = FVector(0.f, 0.f, -HalfHeight) + EnemyData->MeshOffset;
-	MeshComp->SetRelativeLocationAndRotation(MeshLocation, EnemyData->MeshRotation);
-	MeshComp->SetRelativeScale3D(EnemyData->VisualScale);
+	// Posición, giro y escala de la malla
+	FVector MeshLocation = MeshComp->GetRelativeLocation();
+	FRotator MeshRotation = MeshComp->GetRelativeRotation();
+	if (EnemyData->bOverrideMeshTransform)
+	{
+		// Respecto a la base de la cápsula
+		MeshLocation = FVector(0.f, 0.f, -NewHalfHeight) + EnemyData->MeshOffset;
+		MeshRotation = EnemyData->MeshRotation;
+		MeshComp->SetRelativeScale3D(EnemyData->VisualScale);
+	}
+	else
+	{
+		// La del Blueprint, movida lo que haya cambiado la cápsula para que los pies sigan en el suelo
+		MeshLocation.Z += OldHalfHeight - NewHalfHeight;
+	}
+	MeshComp->SetRelativeLocationAndRotation(MeshLocation, MeshRotation);
 	// ACharacter guarda el offset inicial de la malla (suavizado de red, agacharse): se actualiza
-	CacheInitialMeshOffset(MeshLocation, EnemyData->MeshRotation);
+	CacheInitialMeshOffset(MeshLocation, MeshRotation);
 
 	ResetPrimitiveData();
 }

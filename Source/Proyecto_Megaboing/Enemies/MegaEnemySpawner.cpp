@@ -296,8 +296,9 @@ bool AMegaEnemySpawner::FindSpawnLocation(const FVector& Center, const UMegaEnem
 	}
 
 	// Tamaño de la cápsula del tipo (la que tendrá el actor)
-	const float HalfHeight = EnemyType->GetCapsuleHalfHeightClamped();
-	const float Radius = EnemyType->CapsuleRadius;
+	float Radius = 40.f;
+	float HalfHeight = 90.f;
+	EnemyType->GetEffectiveCapsuleSize(Radius, HalfHeight);
 	const float MinFloorNormalZ = FMath::Cos(FMath::DegreesToRadians(MaxGroundSlope));
 	const float MinRadius = FMath::Min(SpawnRingMinRadius, SpawnRingMaxRadius);
 	const float MaxRadius = FMath::Max(SpawnRingMinRadius, SpawnRingMaxRadius);

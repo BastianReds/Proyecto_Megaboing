@@ -4,7 +4,7 @@
 #include "Engine/DataAsset.h"
 #include "MegaWaveData.generated.h"
 
-
+class AMegaEnemy;
 class UCurveFloat;
 class UMegaEnemyData;
 
@@ -29,6 +29,10 @@ struct FMegaWaveEnemyEntry
 	// Enemigos de este tipo que se crean ocultos al empezar, para no crear actores en mitad de la partida
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Oleada", meta = (ClampMin = "0"))
 	int32 PrewarmCount = 20;
+
+	// Antiguo "EnemyClass" (ahora va en UMegaEnemyData). Solo se lee para migrar assets viejos; no se guarda
+	UPROPERTY()
+	TSubclassOf<AMegaEnemy> EnemyClass_DEPRECATED;
 };
 
 /**
@@ -90,4 +94,10 @@ public:
 
 	// Tipos de enemigo distintos que usa esta configuración (para precargarlos)
 	void GetEnemyTypes(TArray<UMegaEnemyData*>& OutTypes) const;
+
+	// Entradas sin EnemyData (no aparecerán nunca)
+	int32 GetNumEntriesWithoutType() const;
+
+	// Migra las entradas antiguas (Blueprint en la entrada) al nuevo formato (clase en el Data Asset)
+	virtual void PostLoad() override;
 };
