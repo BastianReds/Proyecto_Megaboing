@@ -76,6 +76,15 @@ UClass* UMegaEnemyData::GetEnemyClassToSpawn() const
 	return Class ? Class : AMegaEnemy::StaticClass();
 }
 
+UClass* UMegaEnemyData::GetLoadedEnemyClass() const
+{
+	if (EnemyClass.IsNull() || IsMissingAsset(EnemyClass.ToSoftObjectPath()))
+	{
+		return AMegaEnemy::StaticClass();
+	}
+	return EnemyClass.Get();
+}
+
 void UMegaEnemyData::MarkMissingAsset(const FSoftObjectPath& Path) const
 {
 	bool bAlreadyMissing = false;

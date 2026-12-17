@@ -143,6 +143,7 @@ void AMegaEnemy::ApplyEnemyVisuals()
 	// Cápsula: solo si el Data Asset la define; si no, la del Blueprint
 	UCapsuleComponent* Capsule = GetCapsuleComponent();
 	const float OldHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();
+	const float OldScaledHalfHeight = Capsule->GetScaledCapsuleHalfHeight();
 	if (EnemyData->bOverrideCapsule)
 	{
 		float Radius = 0.f;
@@ -151,6 +152,15 @@ void AMegaEnemy::ApplyEnemyVisuals()
 		Capsule->SetCapsuleSize(Radius, HalfHeight, true);
 	}
 	const float NewHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();
+
+	// La cápsula crece o encoge desde su centro: se mueve el actor para que la base siga donde estaba
+	// (un enemigo colocado a mano sobre el suelo no queda enterrado ni flotando). En los del pool
+	// no importa: al salir se teletransportan a un punto calculado con este mismo tamaño
+	const float HeightDelta = Capsule->GetScaledCapsuleHalfHeight() - OldScaledHalfHeight;
+	if (!FMath::IsNearlyZero(HeightDelta))
+	{
+		AddActorWorldOffset(GetActorUpVector() * HeightDelta, false, nullptr, ETeleportType::TeleportPhysics);
+	}
 
 	// Malla (sin valor = la del Blueprint). Al cambiarla se quitan los materiales que el
 	// Blueprint había puesto para la malla anterior, para que no se cuelen en las ranuras nuevas

@@ -217,9 +217,10 @@ void UMegaEnemyPoolSubsystem::ReleaseEnemy(AMegaEnemy* Enemy)
 
 	// Vuelve al pool del tipo cuyo arte lleva (no EnemyData, que un Blueprint puede haber cambiado).
 	// Sin arte aplicado, o de otra clase que la que crea su tipo (p. ej. uno colocado a mano con otro
-	// Blueprint): no se puede reutilizar sin mezclar arte distinto en el mismo pool
+	// Blueprint): no se puede reutilizar sin mezclar arte distinto en el mismo pool.
+	// Sin cargar nada: si la clase del actor es la de su tipo, ya está en memoria (es la del propio actor)
 	UMegaEnemyData* Type = Enemy->GetVisualsType();
-	if (!Type || Enemy->GetClass() != Type->GetEnemyClassToSpawn())
+	if (!Type || Enemy->GetClass() != Type->GetLoadedEnemyClass())
 	{
 		Enemy->Destroy();
 		UpdateStats();
@@ -328,6 +329,12 @@ int32 UMegaEnemyPoolSubsystem::GetNumFree(const UMegaEnemyData* Type) const
 		}
 	}
 	return Count;
+}
+
+int32 UMegaEnemyPoolSubsystem::GetNumOwned(const UMegaEnemyData* Type)
+{
+	RemoveInvalidActive();
+	return CountActiveOfType(Type) + GetNumFree(Type);
 }
 
 int32 UMegaEnemyPoolSubsystem::GetNumLiving()

@@ -14,8 +14,11 @@ struct FMegaWaveEnemyEntry;
 /**
  * Hace aparecer enemigos en un anillo alrededor del jugador, fuera de la pantalla
  * y sobre suelo válido, según un UMegaWaveData. Colócalo una vez en el nivel.
- * - Precarga de forma asíncrona el arte de todos los tipos de la oleada antes de empezar.
- * - Usa el pool de enemigos, uno por tipo (no crea ni destruye actores en mitad de la partida).
+ * - Precarga de forma asíncrona el arte de todos los tipos de la oleada y llena el pool
+ *   (PrewarmCount de cada entrada) antes de empezar.
+ * - Usa el pool de enemigos, uno por tipo. Si un pool se queda sin libres por debajo del máximo de
+ *   vivos, se crea un actor en el acto (sube PrewarmCount si pasa a menudo). Al reciclar con el
+ *   máximo alcanzado, los que falten se crean escalonados (MaxPrewarmPerFrame), no de golpe.
  * - Tick con intervalo y un máximo de apariciones por tick para no provocar picos.
  * - Con el máximo de vivos alcanzado, recicla los enemigos más lejanos en lugar de crear más.
  * Consola: MegaStartWaves [segundos], MegaStopWaves [clear], MegaWaveStatus, stat MegaWaves.
@@ -176,7 +179,7 @@ private:
 	TObjectPtr<UMegaWaveData> RequestedWaveData;
 	int32 LoadRequestId = 0;
 	bool bAssetsLoaded = false;
-	// StartWaves llegó antes de terminar la carga: empiezan al terminar
+	// StartWaves llegó antes de terminar la carga o el precalentamiento: empiezan al terminar
 	bool bStartWhenLoaded = false;
 
 	TWeakObjectPtr<APawn> CachedPlayer;

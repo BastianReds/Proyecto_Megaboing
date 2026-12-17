@@ -66,6 +66,9 @@ void AMegaEnemySpawner::PreloadEnemyTypes()
 
 	RequestedWaveData = WaveData;
 	bAssetsLoaded = false;
+	// Lo pendiente de precalentar era de la oleada anterior: la nueva pone sus propios objetivos al cargar
+	PrewarmQueue.Reset();
+	UpdateTickEnabled();
 	++LoadRequestId;
 	TArray<UMegaEnemyData*> Types;
 	WaveData->GetEnemyTypes(Types);
@@ -85,6 +88,7 @@ void AMegaEnemySpawner::HandleEnemyTypesLoaded(int32 RequestId)
 	PrewarmPool();
 	if (bStartWhenLoaded)
 	{
+		// Si hay precalentamiento pendiente, StartWaves vuelve a esperar a que termine
 		bStartWhenLoaded = false;
 		StartWaves();
 	}
@@ -158,7 +162,16 @@ void AMegaEnemySpawner::StartWaves()
 		PreloadEnemyTypes();
 		return;
 	}
+	if (!bRunning && PrewarmQueue.Num() > 0)
+	{
+		// Primero el pool lleno: si no, las primeras oleadas crearían actores en plena partida.
+		// El Tick las empieza en cuanto se vacía la cola
+		bStartWhenLoaded = true;
+		UpdateTickEnabled();
+		return;
+	}
 
+	bStartWhenLoaded = false;
 	bRunning = true;
 	UpdateTickEnabled();
 }
@@ -205,6 +218,11 @@ void AMegaEnemySpawner::Tick(float DeltaSeconds)
 	if (PrewarmQueue.Num() > 0)
 	{
 		ProcessPrewarmQueue();
+		if (PrewarmQueue.Num() == 0 && bStartWhenLoaded && AreEnemyTypesLoaded())
+		{
+			// Pool listo: empiezan las oleadas que esperaban
+			StartWaves();
+		}
 		if (!bRunning)
 		{
 			UpdateTickEnabled();
@@ -263,11 +281,19 @@ void AMegaEnemySpawner::Tick(float DeltaSeconds)
 			{
 				// Mejor uno lejano del mismo tipo: vuelve a su pool y sale de nuevo el mismo actor
 				ToRecycle = Pool->FindFarthestLivingEnemy(PlayerLocation, RecycleMinDistance, Type);
-				// Si no, uno lejano de cualquier tipo. Si el pool del tipo elegido está vacío se creará
-				// un actor nuevo (un tirón puntual), pero así ningún tipo se queda sin salir nunca
+				// Si no, uno lejano de cualquier tipo, pero solo si hay uno libre del tipo elegido en su pool:
+				// si no, se crearía un actor en el acto (tirón). En ese caso se pide uno más al
+				// precalentamiento (con su presupuesto por tick) y se espera; así ningún tipo se queda sin salir
 				if (!ToRecycle)
 				{
-					ToRecycle = Pool->FindFarthestLivingEnemy(PlayerLocation, RecycleMinDistance);
+					if (Pool->GetNumFree(Type) > 0)
+					{
+						ToRecycle = Pool->FindFarthestLivingEnemy(PlayerLocation, RecycleMinDistance);
+					}
+					else if (!PrewarmQueue.Contains(Type))
+					{
+						PrewarmQueue.Add(Type, Pool->GetNumOwned(Type) + 1);
+					}
 				}
 			}
 			if (!ToRecycle)
@@ -413,7 +439,9 @@ FString AMegaEnemySpawner::GetStatusString()
 	const int32 Pooled = Pool ? Pool->GetNumPooled() : 0;
 	const int32 Created = Pool ? Pool->GetNumSpawned() : 0;
 
-	const TCHAR* State = bRunning ? TEXT("EN MARCHA") : (bStartWhenLoaded ? TEXT("CARGANDO ARTE") : TEXT("PARADAS"));
+	const TCHAR* State = bRunning ? TEXT("EN MARCHA")
+		: !bStartWhenLoaded ? TEXT("PARADAS")
+		: AreEnemyTypesLoaded() ? TEXT("PRECALENTANDO POOL") : TEXT("CARGANDO ARTE");
 	FString Text = FString::Printf(TEXT("Oleadas %s | t=%.1fs"), State, WaveTime);
 	if (PrewarmQueue.Num() > 0)
 	{

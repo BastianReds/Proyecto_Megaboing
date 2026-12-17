@@ -130,6 +130,9 @@ public:
 	// Clase con la que se crea el actor (AMegaEnemy si EnemyClass está vacío o aún no se ha cargado)
 	UClass* GetEnemyClassToSpawn() const;
 
+	// Como GetEnemyClassToSpawn pero sin cargar nada: nullptr si EnemyClass aún no está en memoria
+	UClass* GetLoadedEnemyClass() const;
+
 	// Tamaño de cápsula que tendrá el actor: el de aquí si bOverrideCapsule, si no el del Blueprint
 	void GetEffectiveCapsuleSize(float& OutRadius, float& OutHalfHeight) const;
 

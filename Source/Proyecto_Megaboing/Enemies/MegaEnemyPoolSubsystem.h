@@ -82,6 +82,9 @@ public:
 	// Enemigos libres (guardados) de ese tipo, listos para reutilizar sin crear actores
 	int32 GetNumFree(const UMegaEnemyData* Type) const;
 
+	// Enemigos de ese tipo que ya tiene el pool: libres + en escena (lo que cuenta Prewarm)
+	int32 GetNumOwned(const UMegaEnemyData* Type);
+
 	// Enemigos del pool en escena y vivos
 	UFUNCTION(BlueprintPure, Category = "Mega|Oleadas")
 	int32 GetNumLiving();
