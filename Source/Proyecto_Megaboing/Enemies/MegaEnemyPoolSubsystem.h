@@ -35,6 +35,9 @@ class PROYECTO_MEGABOING_API UMegaEnemyPoolSubsystem : public UWorldSubsystem
 	GENERATED_BODY()
 
 public:
+	// Al empezar cada partida (también cada PIE) olvida las referencias marcadas como rotas
+	// y los avisos ya dados: el asset puede haberse restaurado desde la sesión anterior
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
 	// ---------- Carga ----------

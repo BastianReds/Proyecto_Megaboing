@@ -51,11 +51,27 @@ AMegaEnemy::AMegaEnemy()
 
 void AMegaEnemy::BeginPlay()
 {
+	// Los del pool llevan el arte del tipo con el que los creó el pool, aunque el BeginPlay
+	// del Blueprint (que corre dentro de Super::BeginPlay) cambie EnemyData: así no se cuelan
+	// en el pool de un tipo con el arte de otro
+	if (bPooled)
+	{
+		ApplyEnemyVisuals();
+	}
+
 	Super::BeginPlay();
 
 	HealthComponent->OnDeath.AddDynamic(this, &AMegaEnemy::HandleDeath);
 	DefaultCapsuleCollision = GetCapsuleComponent()->GetCollisionEnabled();
-	ApplyEnemyData();
+	if (bPooled)
+	{
+		ApplyEnemyStats();
+	}
+	else
+	{
+		// Colocado a mano: lo que deje el Blueprint en EnemyData tras su BeginPlay
+		ApplyEnemyData();
+	}
 	IgnoreCameraCollision();
 
 	// Los del pool lanzan "On Enemy Spawned" al salir del pool, no al crearse ocultos

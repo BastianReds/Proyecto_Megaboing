@@ -140,6 +140,9 @@ public:
 	bool IsMissingAsset(const FSoftObjectPath& Path) const { return MissingAssetPaths.Contains(Path); }
 	void MarkMissingAsset(const FSoftObjectPath& Path) const;
 
+	// Olvida las referencias rotas y los avisos dados (al empezar cada partida)
+	void ResetRuntimeWarnings() const { MissingAssetPaths.Reset(); bWarnedSkeletonMismatch = false; }
+
 private:
 	mutable TSet<FSoftObjectPath> MissingAssetPaths;
 };

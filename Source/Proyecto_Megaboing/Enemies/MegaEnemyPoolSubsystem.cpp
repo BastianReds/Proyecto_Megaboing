@@ -10,6 +10,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectIterator.h"
 
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Enemigos vivos"), STAT_MegaEnemiesLiving, STATGROUP_MegaWaves);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Enemigos en escena (vivos + muriendo)"), STAT_MegaEnemiesActive, STATGROUP_MegaWaves);
@@ -22,6 +23,15 @@ static const FVector PoolStorageLocation(0.f, 0.f, -100000.f);
 bool UMegaEnemyPoolSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
 	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+void UMegaEnemyPoolSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	for (TObjectIterator<UMegaEnemyData> It; It; ++It)
+	{
+		It->ResetRuntimeWarnings();
+	}
 }
 
 void UMegaEnemyPoolSubsystem::Deinitialize()
