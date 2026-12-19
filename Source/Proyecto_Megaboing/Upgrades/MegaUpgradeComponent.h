@@ -147,6 +147,9 @@ private:
 
 	bool IsOwnerDead() const;
 
+	// Victoria o derrota (UMegaRunSubsystem): ya no se abren pantallas de mejoras
+	bool IsRunOver() const;
+
 	// Muestra el siguiente nivel en cola, o cierra la pantalla si no queda ninguno
 	void ShowNextLevelUp();
 	bool OpenScreen();

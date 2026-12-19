@@ -12,7 +12,8 @@ public class Proyecto_Megaboing : ModuleRules
 
 		// AssetRegistry: el comando MegaGiveWeapon busca los Data Assets de armas por nombre
 		// Slate/SlateCore: dar el foco al widget de subir de nivel
-		PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry", "Slate", "SlateCore" });
+		// DeveloperSettings: ajustes de la partida en Project Settings (UMegaRunSettings)
+		PrivateDependencyModuleNames.AddRange(new string[] { "AssetRegistry", "Slate", "SlateCore", "DeveloperSettings" });
 
 		// Permite incluir con rutas desde la raíz del módulo (p. ej. "Combat/MegaHealthComponent.h")
 		PublicIncludePaths.Add(ModuleDirectory);

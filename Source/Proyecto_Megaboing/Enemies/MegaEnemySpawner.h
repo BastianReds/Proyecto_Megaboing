@@ -19,6 +19,9 @@ struct FMegaWaveEnemyEntry;
  * - Usa el pool de enemigos, uno por tipo. Si un pool se queda sin libres por debajo del máximo de
  *   vivos, se crea un actor en el acto (sube PrewarmCount si pasa a menudo). Al reciclar con el
  *   máximo alcanzado, los que falten se crean escalonados (MaxPrewarmPerFrame), no de golpe.
+ * - El tiempo de partida (curvas, StartTime de cada tipo) es el reloj de UMegaRunSubsystem; solo
+ *   aparecen enemigos mientras la partida está en Jugando (y no en la fase del jefe, si así lo pide).
+ *   Con bStartOnBeginPlay retiene el inicio de la partida hasta tener el arte y el pool listos.
  * - Tick con intervalo y un máximo de apariciones por tick para no provocar picos.
  * - Con el máximo de vivos alcanzado, recicla los enemigos más lejanos en lugar de crear más.
  * Consola: MegaStartWaves [segundos], MegaStopWaves [clear], MegaWaveStatus, stat MegaWaves.
@@ -41,13 +44,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mega|Oleadas")
 	void StopWaves(bool bReleaseEnemies = false);
 
-	// Cambia el tiempo de partida (útil para probar la dificultad de un minuto concreto)
+	// Cambia el reloj de la partida (UMegaRunSubsystem::SetRunTime): útil para probar un minuto concreto
 	UFUNCTION(BlueprintCallable, Category = "Mega|Oleadas")
 	void SetWaveTime(float NewTimeSeconds);
 
-	// Segundos de partida transcurridos con las oleadas en marcha
+	// Segundos de partida: el reloj de UMegaRunSubsystem (las oleadas no llevan uno propio)
 	UFUNCTION(BlueprintPure, Category = "Mega|Oleadas")
-	float GetWaveTime() const { return WaveTime; }
+	float GetWaveTime() const;
 
 	UFUNCTION(BlueprintPure, Category = "Mega|Oleadas")
 	bool IsRunning() const { return bRunning; }
@@ -185,7 +188,6 @@ private:
 	TWeakObjectPtr<APawn> CachedPlayer;
 	TWeakObjectPtr<APlayerController> CachedController;
 
-	float WaveTime = 0.f;
 	float SpawnAccumulator = 0.f;
 	bool bRunning = false;
 
