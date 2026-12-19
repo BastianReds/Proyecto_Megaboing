@@ -142,6 +142,12 @@ private:
 	// Quita la pantalla de fin y deshace su pausa y su modo de entrada (al reiniciar con StartRun)
 	void HideEndScreen();
 
+	// Devuelve la entrada al juego si la tenía la pantalla de fin
+	void ReleaseEndScreenInput();
+	// El modo de entrada es del viewport y sobrevive al cambio de nivel: se devuelve antes de salir
+	// (reintentar, volver al menú...) o el nivel siguiente empezaría sin teclado ni ratón
+	void HandleWorldBeginTearDown(UWorld* InWorld);
+
 	UPROPERTY(Transient)
 	TObjectPtr<UMegaRunData> RunData;
 
@@ -166,4 +172,7 @@ private:
 	float EndScreenCountdown = 0.f;
 	bool bLastRunWasVictory = false;
 	bool bPausedByUs = false;
+	bool bInputTakenByUs = false;
+
+	FDelegateHandle WorldTearDownHandle;
 };

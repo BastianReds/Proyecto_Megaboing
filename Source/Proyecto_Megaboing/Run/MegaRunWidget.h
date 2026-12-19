@@ -6,12 +6,19 @@
 #include "MegaRunWidget.generated.h"
 
 class UMegaRunSubsystem;
+class UTextBlock;
+class UWidget;
 
 /**
  * Clase base del HUD de la partida (reloj) y de la pantalla de fin. El aspecto se diseña en Widget
  * Blueprints hijos, que se asignan en Project Settings > Mega > Partida; UMegaRunSubsystem los crea.
  * Puede ser un solo Blueprint (reloj + panel de fin oculto) o dos (HUD y pantalla de fin).
  * Al construirse recibe el estado actual, y después cada cambio.
+ *
+ * Widgets opcionales que se reconocen por su nombre en el Blueprint:
+ * - TimeText (Text Block): tiempo total jugado en la pantalla de fin.
+ * - RunEndHUD (cualquier panel): contenido de la pantalla de fin. Si el Blueprint lo colapsa u oculta
+ *   (botón para mirar la animación de muerte), el siguiente clic izquierdo lo vuelve a mostrar.
  */
 UCLASS(Abstract, Blueprintable)
 class PROYECTO_MEGABOING_API UMegaRunWidget : public UUserWidget
@@ -36,6 +43,14 @@ public:
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+
+	// Se rellena solo al mostrar la pantalla de fin ("On Show End Screen" puede cambiarlo después)
+	UPROPERTY(BlueprintReadOnly, Category = "Mega|Partida", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> TimeText;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Mega|Partida", meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> RunEndHUD;
 
 	// Una vez por segundo de partida (y al construirse). RemainingSeconds = -1 si no hay tiempo límite
 	UFUNCTION(BlueprintImplementableEvent, Category = "Mega|Partida", meta = (DisplayName = "On Run Clock Updated"))
@@ -57,7 +72,13 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Mega|Partida", meta = (DisplayName = "On Show End Screen"))
 	void ReceiveShowEndScreen(bool bVictory, float FinalTime);
 
+	// El panel volvió a mostrarse con un clic tras haberlo ocultado (p. ej. para una animación de entrada)
+	UFUNCTION(BlueprintImplementableEvent, Category = "Mega|Partida", meta = (DisplayName = "On End Screen Restored"))
+	void ReceiveEndScreenRestored();
+
 private:
+	bool IsEndPanelHidden() const;
+
 	UFUNCTION()
 	void HandleRunStateChanged(EMegaRunState NewState, EMegaRunState OldState);
 
@@ -71,4 +92,9 @@ private:
 	void HandleBossPhaseStarted();
 
 	TWeakObjectPtr<UMegaRunSubsystem> BoundRun;
+
+	bool bEndScreenShown = false;
+	// Visibilidades de antes: la del panel al mostrarse y la de este widget antes de recibir clics
+	ESlateVisibility EndPanelVisibility = ESlateVisibility::SelfHitTestInvisible;
+	ESlateVisibility SavedVisibility = ESlateVisibility::SelfHitTestInvisible;
 };

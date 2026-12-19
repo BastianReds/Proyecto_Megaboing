@@ -31,6 +31,8 @@ void UMegaRunSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
 
+	WorldTearDownHandle = FWorldDelegates::OnWorldBeginTearDown.AddUObject(this, &UMegaRunSubsystem::HandleWorldBeginTearDown);
+
 	// Las reglas por defecto (una sola carga al empezar, no en plena partida)
 	const UMegaRunSettings* Settings = UMegaRunSettings::Get();
 	RunData = Settings->DefaultRunData.LoadSynchronous();
@@ -47,6 +49,7 @@ void UMegaRunSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 void UMegaRunSubsystem::Deinitialize()
 {
+	FWorldDelegates::OnWorldBeginTearDown.Remove(WorldTearDownHandle);
 	BoundPlayerHealth.Reset();
 	StartBlockers.Reset();
 	HUDWidget = nullptr;
@@ -378,11 +381,14 @@ void UMegaRunSubsystem::ShowEndScreen()
 
 	if (PC)
 	{
+		// Sin esto el motor avisa de que no puede darle el foco
+		Screen->SetIsFocusable(true);
 		FInputModeUIOnly InputMode;
 		InputMode.SetWidgetToFocus(Screen->TakeWidget());
 		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 		PC->SetInputMode(InputMode);
 		PC->SetShowMouseCursor(true);
+		bInputTakenByUs = true;
 	}
 
 	Screen->ShowEndScreen(bLastRunWasVictory, ElapsedTime);
@@ -390,7 +396,6 @@ void UMegaRunSubsystem::ShowEndScreen()
 
 void UMegaRunSubsystem::HideEndScreen()
 {
-	const bool bWasShown = EndScreenWidget || (IsRunOver() && !bEndScreenPending);
 	if (EndScreenWidget)
 	{
 		EndScreenWidget->RemoveFromParent();
@@ -401,13 +406,28 @@ void UMegaRunSubsystem::HideEndScreen()
 		UGameplayStatics::SetGamePaused(this, false);
 		bPausedByUs = false;
 	}
-	if (bWasShown)
+	ReleaseEndScreenInput();
+}
+
+void UMegaRunSubsystem::ReleaseEndScreenInput()
+{
+	if (!bInputTakenByUs)
 	{
-		if (APlayerController* PC = GetLocalPlayerController())
-		{
-			PC->SetInputMode(FInputModeGameOnly());
-			PC->SetShowMouseCursor(false);
-		}
+		return;
+	}
+	bInputTakenByUs = false;
+	if (APlayerController* PC = GetLocalPlayerController())
+	{
+		PC->SetInputMode(FInputModeGameOnly());
+		PC->SetShowMouseCursor(false);
+	}
+}
+
+void UMegaRunSubsystem::HandleWorldBeginTearDown(UWorld* InWorld)
+{
+	if (InWorld == GetWorld())
+	{
+		ReleaseEndScreenInput();
 	}
 }
 

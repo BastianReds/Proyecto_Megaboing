@@ -1,6 +1,9 @@
 #include "MegaRunWidget.h"
 #include "MegaRunSubsystem.h"
 
+#include "Components/TextBlock.h"
+#include "InputCoreTypes.h"
+
 UMegaRunSubsystem* UMegaRunWidget::GetRunSubsystem() const
 {
 	return UMegaRunSubsystem::Get(this);
@@ -43,7 +46,44 @@ void UMegaRunWidget::NativeDestruct()
 
 void UMegaRunWidget::ShowEndScreen(bool bVictory, float FinalTime)
 {
+	if (!bEndScreenShown)
+	{
+		bEndScreenShown = true;
+		// Con el panel colapsado este widget tiene que seguir recibiendo clics en toda la pantalla
+		SavedVisibility = GetVisibility();
+		SetVisibility(ESlateVisibility::Visible);
+	}
+	if (TimeText)
+	{
+		// Mismo redondeo que el reloj del HUD
+		TimeText->SetText(FormatRunTime(FMath::FloorToInt32(FinalTime)));
+	}
+
 	ReceiveShowEndScreen(bVictory, FinalTime);
+
+	if (RunEndHUD && !IsEndPanelHidden())
+	{
+		EndPanelVisibility = RunEndHUD->GetVisibility();
+	}
+}
+
+bool UMegaRunWidget::IsEndPanelHidden() const
+{
+	const ESlateVisibility PanelVisibility = RunEndHUD ? RunEndHUD->GetVisibility() : ESlateVisibility::Visible;
+	return PanelVisibility == ESlateVisibility::Collapsed || PanelVisibility == ESlateVisibility::Hidden;
+}
+
+FReply UMegaRunWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	// Un doble clic en el botón de ocultar no llega aquí (Slate lo manda como doble clic), así que no
+	// deshace la ocultación sin querer
+	if (bEndScreenShown && IsEndPanelHidden() && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		RunEndHUD->SetVisibility(EndPanelVisibility);
+		ReceiveEndScreenRestored();
+		return FReply::Handled();
+	}
+	return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
 }
 
 FText UMegaRunWidget::FormatRunTime(int32 Seconds)
@@ -70,6 +110,13 @@ void UMegaRunWidget::RestartRun()
 
 void UMegaRunWidget::HandleRunStateChanged(EMegaRunState NewState, EMegaRunState OldState)
 {
+	// Partida nueva sin recargar el nivel (StartRun) con un solo widget para todo: deja de captar clics
+	const bool bRunOver = NewState == EMegaRunState::Victory || NewState == EMegaRunState::Defeat;
+	if (bEndScreenShown && !bRunOver)
+	{
+		bEndScreenShown = false;
+		SetVisibility(SavedVisibility);
+	}
 	ReceiveRunStateChanged(NewState, OldState);
 }
 
