@@ -3,6 +3,7 @@
 #include "MegaUpgradeData.h"
 #include "Combat/MegaHealthComponent.h"
 #include "Progression/MegaLevelComponent.h"
+#include "Run/MegaRunSubsystem.h"
 #include "Weapons/MegaWeaponComponent.h"
 #include "Weapons/MegaWeaponData.h"
 #include "Weapons/MegaWeaponInstance.h"
@@ -57,6 +58,12 @@ bool UMegaUpgradeComponent::IsOwnerDead() const
 {
 	const UMegaHealthComponent* Health = GetOwner() ? GetOwner()->FindComponentByClass<UMegaHealthComponent>() : nullptr;
 	return Health && Health->IsDead();
+}
+
+bool UMegaUpgradeComponent::IsRunOver() const
+{
+	const UMegaRunSubsystem* Run = UMegaRunSubsystem::Get(this);
+	return Run && Run->IsRunOver();
 }
 
 void UMegaUpgradeComponent::HandleOwnerDeath(UMegaHealthComponent* HealthComponent, AActor* Killer)
@@ -366,8 +373,8 @@ void UMegaUpgradeComponent::HandleLevelUp(UMegaLevelComponent* LevelComponent, i
 
 void UMegaUpgradeComponent::QueueLevelUp(int32 NewLevel)
 {
-	// El imán puede seguir dando XP al cadáver: muerto no hay pantalla de mejoras
-	if (IsOwnerDead())
+	// El imán puede seguir dando XP al cadáver o tras ganar: sin partida no hay pantalla de mejoras
+	if (IsOwnerDead() || IsRunOver())
 	{
 		return;
 	}
@@ -384,7 +391,7 @@ void UMegaUpgradeComponent::QueueLevelUp(int32 NewLevel)
 
 void UMegaUpgradeComponent::ShowNextLevelUp()
 {
-	if (IsOwnerDead())
+	if (IsOwnerDead() || IsRunOver())
 	{
 		PendingLevels.Reset();
 	}

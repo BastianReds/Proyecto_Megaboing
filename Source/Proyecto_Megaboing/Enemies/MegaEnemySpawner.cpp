@@ -3,6 +3,7 @@
 #include "MegaEnemyData.h"
 #include "MegaEnemyPoolSubsystem.h"
 #include "MegaWaveData.h"
+#include "Run/MegaRunSubsystem.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Engine/Engine.h"
@@ -45,6 +46,11 @@ void AMegaEnemySpawner::BeginPlay()
 	PreloadEnemyTypes();
 	if (bStartOnBeginPlay)
 	{
+		// La partida (y su reloj) no empieza hasta que las oleadas estén listas para salir
+		if (UMegaRunSubsystem* Run = UMegaRunSubsystem::Get(this))
+		{
+			Run->AddStartBlocker(this);
+		}
 		StartWaves();
 	}
 }
@@ -183,6 +189,12 @@ void AMegaEnemySpawner::StartWaves()
 	bStartWhenLoaded = false;
 	bRunning = true;
 	UpdateTickEnabled();
+
+	// Arte y pool listos: ya no retiene el inicio de la partida
+	if (UMegaRunSubsystem* Run = UMegaRunSubsystem::Get(this))
+	{
+		Run->RemoveStartBlocker(this);
+	}
 }
 
 void AMegaEnemySpawner::StopWaves(bool bReleaseEnemies)
@@ -191,6 +203,12 @@ void AMegaEnemySpawner::StopWaves(bool bReleaseEnemies)
 	bStartWhenLoaded = false;
 	SpawnAccumulator = 0.f;
 	UpdateTickEnabled();
+
+	// Detenidas a mano: que la partida no se quede esperándolas
+	if (UMegaRunSubsystem* Run = UMegaRunSubsystem::Get(this))
+	{
+		Run->RemoveStartBlocker(this);
+	}
 
 	if (bReleaseEnemies)
 	{
@@ -203,7 +221,16 @@ void AMegaEnemySpawner::StopWaves(bool bReleaseEnemies)
 
 void AMegaEnemySpawner::SetWaveTime(float NewTimeSeconds)
 {
-	WaveTime = FMath::Max(0.f, NewTimeSeconds);
+	if (UMegaRunSubsystem* Run = UMegaRunSubsystem::Get(this))
+	{
+		Run->SetRunTime(NewTimeSeconds);
+	}
+}
+
+float AMegaEnemySpawner::GetWaveTime() const
+{
+	const UMegaRunSubsystem* Run = UMegaRunSubsystem::Get(this);
+	return Run ? Run->GetElapsedTime() : 0.f;
 }
 
 APawn* AMegaEnemySpawner::GetPlayerPawn()
@@ -253,12 +280,21 @@ void AMegaEnemySpawner::Tick(float DeltaSeconds)
 
 	UMegaEnemyPoolSubsystem* Pool = GetPool();
 	APawn* Player = GetPlayerPawn();
-	if (!bRunning || !WaveData || !Pool || !Player)
+	const UMegaRunSubsystem* Run = UMegaRunSubsystem::Get(this);
+	if (!bRunning || !WaveData || !Pool || !Player || !Run)
 	{
 		return;
 	}
+	// Fuera de Jugando (preparando, pausa, fin) o en la fase del jefe con oleadas detenidas:
+	// no aparece nada ni se acumula lo pendiente
+	if (!Run->ShouldSpawnWaves())
+	{
+		SpawnAccumulator = 0.f;
+		return;
+	}
 
-	WaveTime += DeltaSeconds;
+	// El único reloj del juego
+	const float WaveTime = Run->GetElapsedTime();
 
 	// Lo pendiente se acumula, con tope para que tras un parón no salga una avalancha
 	const float SpawnRate = WaveData->GetSpawnRate(WaveTime);
@@ -460,7 +496,14 @@ FString AMegaEnemySpawner::GetStatusString()
 	const TCHAR* State = bRunning ? TEXT("EN MARCHA")
 		: !bStartWhenLoaded ? TEXT("PARADAS")
 		: AreEnemyTypesLoaded() ? TEXT("PRECALENTANDO POOL") : TEXT("CARGANDO ARTE");
+	const float WaveTime = GetWaveTime();
+	const UMegaRunSubsystem* Run = UMegaRunSubsystem::Get(this);
 	FString Text = FString::Printf(TEXT("Oleadas %s | t=%.1fs"), State, WaveTime);
+	if (Run)
+	{
+		Text += FString::Printf(TEXT(" | partida: %s%s"), *UEnum::GetDisplayValueAsText(Run->GetState()).ToString(),
+			Run->IsBossPhase() ? TEXT(" (jefe)") : TEXT(""));
+	}
 	if (PrewarmQueue.Num() > 0)
 	{
 		Text += TEXT(" | precalentando pool");
